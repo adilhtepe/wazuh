@@ -617,6 +617,80 @@ TEST_F(PersistentQueueStorageTest, FetchAndMarkForSyncWithoutByteBudgetReturnsAl
     EXPECT_EQ(rows[2].id, "id3");
 }
 
+TEST_F(PersistentQueueStorageTest, RecreatedItemIsSentWithVersionZero)
+{
+    storage->submitOrCoalesce(PersistedData{0, "id1", "idx", "{}", Operation::DELETE_, 5});
+    storage->submitOrCoalesce(PersistedData{0, "id1", "idx", "{}", Operation::CREATE, 1});
+
+    const auto rows = storage->fetchAndMarkForSync();
+    ASSERT_EQ(rows.size(), 1u);
+    EXPECT_EQ(rows[0].operation, Operation::CREATE);
+    EXPECT_EQ(rows[0].version, 0u);
+}
+
+TEST_F(PersistentQueueStorageTest, RecreatedItemKeepsVersionZeroWhenModifiedBeforeSync)
+{
+    storage->submitOrCoalesce(PersistedData{0, "id1", "idx", "{}", Operation::DELETE_, 5});
+    storage->submitOrCoalesce(PersistedData{0, "id1", "idx", "{}", Operation::CREATE, 1});
+    storage->submitOrCoalesce(PersistedData{0, "id1", "idx", "{}", Operation::MODIFY, 2});
+
+    const auto rows = storage->fetchAndMarkForSync();
+    ASSERT_EQ(rows.size(), 1u);
+    EXPECT_EQ(rows[0].operation, Operation::MODIFY);
+    EXPECT_EQ(rows[0].version, 0u);
+}
+
+TEST_F(PersistentQueueStorageTest, ItemRecreatedWhileDeleteIsInFlightIsSentWithVersionZero)
+{
+    storage->submitOrCoalesce(PersistedData{0, "id1", "idx", "{}", Operation::DELETE_, 5});
+    ASSERT_EQ(storage->fetchAndMarkForSync().size(), 1u);
+    storage->submitOrCoalesce(PersistedData{0, "id1", "idx", "{}", Operation::CREATE, 1});
+    storage->removeAllSynced();
+
+    auto rows = storage->fetchAndMarkForSync();
+    ASSERT_EQ(rows.size(), 1u);
+    EXPECT_EQ(rows[0].operation, Operation::CREATE);
+    EXPECT_EQ(rows[0].version, 0u);
+
+    // Once the re-creation is synchronized, versions apply again.
+    storage->removeAllSynced();
+    storage->submitOrCoalesce(PersistedData{0, "id1", "idx", "{}", Operation::MODIFY, 2});
+
+    rows = storage->fetchAndMarkForSync();
+    ASSERT_EQ(rows.size(), 1u);
+    EXPECT_EQ(rows[0].version, 2u);
+}
+
+TEST_F(PersistentQueueStorageTest, ItemRecreatedDuringFailedDeleteSessionIsSentWithVersionZero)
+{
+    storage->submitOrCoalesce(PersistedData{0, "id1", "idx", "{}", Operation::DELETE_, 5});
+    ASSERT_EQ(storage->fetchAndMarkForSync().size(), 1u);
+    storage->submitOrCoalesce(PersistedData{0, "id1", "idx", "{}", Operation::CREATE, 1});
+    storage->resetAllSyncing();
+
+    const auto rows = storage->fetchAndMarkForSync();
+    ASSERT_EQ(rows.size(), 1u);
+    EXPECT_EQ(rows[0].operation, Operation::CREATE);
+    EXPECT_EQ(rows[0].version, 0u);
+}
+
+TEST_F(PersistentQueueStorageTest, CoalescedUpsertsKeepTheNewVersion)
+{
+    storage->submitOrCoalesce(PersistedData{0, "id1", "idx", "{}", Operation::CREATE, 1});
+    storage->submitOrCoalesce(PersistedData{0, "id1", "idx", "{}", Operation::MODIFY, 2});
+
+    auto rows = storage->fetchAndMarkForSync();
+    ASSERT_EQ(rows.size(), 1u);
+    EXPECT_EQ(rows[0].version, 2u);
+
+    storage->submitOrCoalesce(PersistedData{0, "id1", "idx", "{}", Operation::MODIFY, 3});
+    storage->removeAllSynced();
+
+    rows = storage->fetchAndMarkForSync();
+    ASSERT_EQ(rows.size(), 1u);
+    EXPECT_EQ(rows[0].version, 3u);
+}
+
 // Test class for testing deleteDatabase method with mock filesystem wrapper
 class PersistentQueueStorageDeleteDatabaseTest : public ::testing::Test
 {
