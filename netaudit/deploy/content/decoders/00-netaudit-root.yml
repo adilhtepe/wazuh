@@ -1,0 +1,15 @@
+integration: netaudit-core
+root: true
+resource:
+  name: decoder/netaudit-root/0
+  enabled: true
+  metadata:
+    title: Network audit root decoder
+    author: Adil Hüsrev Tepe
+    description: Root decoder of the custom space. Accepts every event.
+    module: netaudit
+    references: ["https://github.com/adilhtepe/wazuh"]
+    versions: ["Wazuh 5.*"]
+  normalize:
+    - map:
+        - event.kind: event

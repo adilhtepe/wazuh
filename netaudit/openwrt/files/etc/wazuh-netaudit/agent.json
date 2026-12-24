@@ -1,0 +1,15 @@
+{
+  "manager": "https://192.168.2.100:1517/wazuh-manager",
+  "ca_file": "/etc/wazuh-netaudit/root-ca.pem",
+  "enroll_password_file": "/tmp/wazuh-netaudit-enroll.pass",
+  "state_file": "/etc/wazuh-netaudit/identity.json",
+  "name": "openwrt-router",
+  "os_name": "OpenWrt",
+  "os_version": "@OS_VERSION@",
+  "os_platform": "openwrt",
+  "host_ip": "192.168.2.1",
+  "max_queue": 5000,
+  "inputs": [
+    { "type": "command", "command": ["logread", "-f", "-t"], "location": "logread", "format": "openwrt-logread" }
+  ]
+}

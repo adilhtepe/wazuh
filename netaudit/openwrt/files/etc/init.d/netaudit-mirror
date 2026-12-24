@@ -1,0 +1,9 @@
+#!/bin/sh /etc/rc.common
+# Traffic mirror to the network-audit collector. See /etc/config/netaudit.
+
+START=95
+STOP=10
+
+start() { /usr/sbin/netaudit-mirror start; }
+stop() { /usr/sbin/netaudit-mirror stop; }
+restart() { /usr/sbin/netaudit-mirror restart; }

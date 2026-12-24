@@ -1,0 +1,8 @@
+# Generated or secret: never commit.
+deploy/secrets/
+deploy/packages/
+deploy/sensor/wazuh-netaudit-agent
+deploy/wazuh-docker/single-node/config/
+deploy/wazuh-docker/single-node/wazuh-ca/
+deploy/wazuh-docker/single-node/wazuh-certificates/
+netaudit-agent/dist/

@@ -1,0 +1,149 @@
+# Detection rules of the openwrt integration. They match the events the
+# decoders in ../decoders/2*.yml produce. One rule is one event: the engine has
+# no thresholds, so "many failures" is a dashboard count, not a rule.
+integration: openwrt
+rules:
+  - metadata:
+      title: OpenWrt SSH login from a public address - {{source.ip}}
+      description: >-
+        A Dropbear SSH session on the router was opened from an address outside
+        the private, CGNAT (Tailscale), loopback and link-local ranges. The
+        router's SSH service is not meant to be reachable from the Internet.
+      references:
+        - https://attack.mitre.org/techniques/T1133/
+    status: experimental
+    level: high
+    logsource: {product: openwrt, service: dropbear}
+    detection:
+      condition: selection and not filter_private
+      selection:
+        event.dataset: openwrt-dropbear
+        event.action: logged-in
+      filter_private:
+        source.ip|cidr:
+          - 10.0.0.0/8
+          - 172.16.0.0/12
+          - 192.168.0.0/16
+          - 100.64.0.0/10
+          - 127.0.0.0/8
+          - fc00::/7
+          - fe80::/10
+          - ::1/128
+    falsepositives:
+      - Administration over a public address that was opened on purpose
+    tags: [attack.initial-access, attack.persistence, attack.t1133]
+    mitre:
+      tactic: {id: [TA0001, TA0003], name: [Initial Access, Persistence]}
+      technique: {id: [T1133], name: [External Remote Services]}
+
+  - metadata:
+      title: OpenWrt SSH password login - {{user.name}} from {{source.ip}}
+      description: >-
+        A Dropbear SSH session on the router was opened with a password instead
+        of a public key. Key-only login is the expected way in; a password login
+        means password authentication is still enabled and was used.
+      references:
+        - https://openwrt.org/docs/guide-user/security/dropbear.public-key.auth
+    status: experimental
+    level: medium
+    logsource: {product: openwrt, service: dropbear}
+    detection:
+      condition: selection
+      selection:
+        event.dataset: openwrt-dropbear
+        event.action: logged-in
+        message|startswith: Password auth succeeded
+    falsepositives:
+      - Routers where password login is the accepted practice
+    tags: [attack.initial-access, attack.t1078]
+    mitre:
+      tactic: {id: [TA0001], name: [Initial Access]}
+      technique: {id: [T1078], name: [Valid Accounts]}
+
+  - metadata:
+      title: OpenWrt SSH failed login - {{source.ip}}
+      description: >-
+        Dropbear rejected a login on the router: a wrong password, or the
+        maximum number of authentication tries was reached.
+      references:
+        - https://attack.mitre.org/techniques/T1110/
+    status: experimental
+    level: medium
+    logsource: {product: openwrt, service: dropbear}
+    detection:
+      condition: selection and not filter_nonexistent
+      selection:
+        event.dataset: openwrt-dropbear
+        event.action: authentication-failure
+      filter_nonexistent:
+        message|startswith: Login attempt for nonexistent user
+    falsepositives:
+      - A mistyped password
+    tags: [attack.credential-access, attack.t1110]
+    mitre:
+      tactic: {id: [TA0006], name: [Credential Access]}
+      technique: {id: [T1110], name: [Brute Force]}
+
+  - metadata:
+      title: OpenWrt SSH login attempt for a nonexistent user - {{source.ip}}
+      description: >-
+        Someone tried to log in to the router over SSH with a user name that
+        does not exist on it. Administrators know the account name, so this is
+        usually user-name guessing.
+      references:
+        - https://attack.mitre.org/techniques/T1110/001/
+    status: experimental
+    level: medium
+    logsource: {product: openwrt, service: dropbear}
+    detection:
+      condition: selection
+      selection:
+        event.dataset: openwrt-dropbear
+        event.action: authentication-failure
+        message|startswith: Login attempt for nonexistent user
+    tags: [attack.credential-access, attack.t1110.001]
+    mitre:
+      tactic: {id: [TA0006], name: [Credential Access]}
+      technique: {id: [T1110], name: [Brute Force]}
+      subtechnique: {id: [T1110.001], name: [Password Guessing]}
+
+  - metadata:
+      title: OpenWrt Wi-Fi wrong passphrase - {{client.mac}}
+      description: >-
+        hostapd reported a possible pre-shared key mismatch: a station tried to
+        join the Wi-Fi network with a wrong passphrase.
+      references:
+        - https://attack.mitre.org/techniques/T1110/
+    status: experimental
+    level: low
+    logsource: {product: openwrt, service: hostapd}
+    detection:
+      condition: selection
+      selection:
+        event.dataset: openwrt-hostapd
+        event.action: authentication-failure
+    falsepositives:
+      - A device with a stale or mistyped passphrase
+    tags: [attack.credential-access, attack.t1110]
+    mitre:
+      tactic: {id: [TA0006], name: [Credential Access]}
+      technique: {id: [T1110], name: [Brute Force]}
+
+  - metadata:
+      title: OpenWrt DHCP request refused - {{client.mac}}
+      description: >-
+        dnsmasq answered a DHCP request with DHCPNAK: the client asked for an
+        address the router would not give it, for example one from another
+        network or one leased to another device.
+      references:
+        - https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html
+    status: experimental
+    level: low
+    logsource: {product: openwrt, service: dnsmasq-dhcp}
+    detection:
+      condition: selection
+      selection:
+        event.dataset: openwrt-dnsmasq-dhcp
+        event.action: dhcpnak
+    falsepositives:
+      - A device that moved from another network and still asks for its old address

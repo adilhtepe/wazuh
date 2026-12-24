@@ -1,0 +1,5 @@
+#!/bin/sh
+# A device that is recreated loses its tc filters: put the mirror back.
+[ "$ACTION" = ifup ] || exit 0
+/etc/init.d/netaudit-mirror enabled || exit 0
+/usr/sbin/netaudit-mirror start

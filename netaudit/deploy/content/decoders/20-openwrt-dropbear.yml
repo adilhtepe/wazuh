@@ -1,0 +1,89 @@
+integration: openwrt
+resource:
+  name: decoder/openwrt-dropbear/0
+  enabled: true
+  parents: [decoder/openwrt-syslog/0]
+  metadata:
+    title: OpenWrt Dropbear SSH decoder
+    author: Adil Hüsrev Tepe
+    description: >-
+      Dropbear SSH server events: accepted connections, public key and password
+      logins, failed attempts and session ends. A login is event.action logged-in
+      with outcome success; a bad password, an unknown user and reaching the
+      maximum number of tries are authentication-failure with outcome failure.
+    module: dropbear
+    references: ["https://matt.ucc.asn.au/dropbear/dropbear.html"]
+    versions: ["Wazuh 5.*"]
+  check: $process.name == dropbear
+  normalize:
+    - map:
+        - event.dataset: openwrt-dropbear
+        - network.protocol: ssh
+    - check: starts_with($message, 'Child connection from ')
+      parse|message:
+        - "Child connection from <source.ip>:<source.port>"
+      map:
+        - event.category: array_append(network)
+        - event.type: array_append(connection, start)
+        - event.action: connection-accepted
+    - check: regex_match($message, '^(Pubkey|Password) auth succeeded for ')
+      parse|message:
+        - "<_tmp.method> auth succeeded for '<user.name>' with <_tmp.key_type> key <_tmp.key_fp> from <source.ip>:<source.port>"
+        - "<_tmp.method> auth succeeded for '<user.name>' from <source.ip>:<source.port>"
+      map:
+        - event.category: array_append(authentication)
+        - event.type: array_append(start)
+        - event.action: logged-in
+        - event.outcome: success
+    - check: starts_with($message, 'Bad password attempt for ')
+      parse|message:
+        - "Bad password attempt for '<user.name>' from <source.ip>:<source.port>"
+      map:
+        - event.category: array_append(authentication)
+        - event.type: array_append(info)
+        - event.action: authentication-failure
+        - event.outcome: failure
+    - check: starts_with($message, 'Login attempt for nonexistent user')
+      parse|message:
+        - "Login attempt for nonexistent user from <source.ip>:<source.port>"
+        - "Login attempt for nonexistent user<~>"
+      map:
+        - event.category: array_append(authentication)
+        - event.type: array_append(info)
+        - event.action: authentication-failure
+        - event.outcome: failure
+    - check: starts_with($message, 'Max auth tries reached')
+      parse|message:
+        - "Max auth tries reached - user '<user.name>' from <source.ip>:<source.port>"
+      map:
+        - event.category: array_append(authentication)
+        - event.type: array_append(info)
+        - event.action: authentication-failure
+        - event.outcome: failure
+    - check: starts_with($message, 'Exit (')
+      parse|message:
+        - "Exit \\(<user.name>\\) from \\<<source.ip>:<source.port>>: <event.reason>"
+      map:
+        - event.category: array_append(session)
+        - event.type: array_append(end)
+        - event.action: logged-out
+    - check: starts_with($message, 'Exit before auth')
+      parse|message:
+        - "Exit before auth from \\<<source.ip>:<source.port>>: <event.reason>"
+      map:
+        - event.category: array_append(network)
+        - event.type: array_append(connection, end)
+        - event.action: connection-closed
+    - check:
+        - source.ip: exists()
+      map:
+        - source.address: $source.ip
+        - related.ip: array_append($source.ip)
+    - check:
+        - user.name: exists()
+      map:
+        - related.user: array_append($user.name)
+    - check:
+        - _tmp: exists()
+      map:
+        - _tmp: delete()

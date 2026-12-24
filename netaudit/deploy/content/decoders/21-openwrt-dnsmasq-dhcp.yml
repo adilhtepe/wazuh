@@ -1,0 +1,58 @@
+integration: openwrt
+resource:
+  name: decoder/openwrt-dnsmasq-dhcp/0
+  enabled: true
+  parents: [decoder/openwrt-syslog/0]
+  metadata:
+    title: OpenWrt dnsmasq DHCP decoder
+    author: Adil Hüsrev Tepe
+    description: >-
+      dnsmasq DHCP server messages (DHCPDISCOVER, DHCPOFFER, DHCPREQUEST, DHCPACK,
+      DHCPNAK, DHCPRELEASE, DHCPDECLINE, DHCPINFORM). Records which MAC address
+      and host name held which IP address, so network records that only carry an
+      IP address can be attributed to a device. event.action is the message type
+      in lower case.
+    module: dnsmasq
+    references: ["https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html"]
+    versions: ["Wazuh 5.*"]
+  check: $process.name == dnsmasq-dhcp AND starts_with($message, 'DHCP')
+  normalize:
+    - map:
+        - event.dataset: openwrt-dnsmasq-dhcp
+        - event.category: array_append(network)
+        - event.type: array_append(protocol)
+        - network.protocol: dhcp
+        - network.transport: udp
+    # A DHCPNAK ends with the reason, where a DHCPACK has the client's host name.
+    - check: starts_with($message, 'DHCPNAK')
+      parse|message:
+        - "<_tmp.type>\\(<observer.ingress.interface.name>\\) <client.ip> <client.mac> <event.reason>"
+        - "<_tmp.type>\\(<observer.ingress.interface.name>\\) <client.ip> <client.mac>"
+    - check: regex_not_match($message, '^DHCPNAK')
+      parse|message:
+        - "<_tmp.type>\\(<observer.ingress.interface.name>\\) <client.ip> <client.mac> <client.domain>"
+        - "<_tmp.type>\\(<observer.ingress.interface.name>\\) <client.ip> <client.mac>"
+        - "<_tmp.type>\\(<observer.ingress.interface.name>\\) <client.mac> <event.reason>"
+        - "<_tmp.type>\\(<observer.ingress.interface.name>\\) <client.mac>"
+    - check:
+        - _tmp.type: exists()
+      map:
+        - event.action: lowercase($_tmp.type)
+    - check:
+        - client.mac: exists()
+      map:
+        - client.mac: replace(':', '-')
+        - client.mac: uppercase($client.mac)
+    - check:
+        - client.ip: exists()
+      map:
+        - client.address: $client.ip
+        - related.ip: array_append($client.ip)
+    - check:
+        - client.domain: exists()
+      map:
+        - related.hosts: array_append($client.domain)
+    - check:
+        - _tmp: exists()
+      map:
+        - _tmp: delete()

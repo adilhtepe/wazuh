@@ -1,0 +1,23 @@
+integration: netaudit-core
+resource:
+  name: decoder/openwrt-syslog/0
+  enabled: true
+  parents: [decoder/netaudit-root/0]
+  metadata:
+    title: OpenWrt syslog header decoder
+    author: Adil Hüsrev Tepe
+    description: >-
+      RFC 3164 header of the OpenWrt system log (logread) as wazuh-netaudit-agent
+      forwards it: timestamp, hostname, tag and optional PID.
+    module: openwrt
+    references: ["https://openwrt.org/docs/guide-user/base-system/log.essentials"]
+    versions: ["Wazuh 5.*"]
+  parse|event.original:
+    - "<event.start/Jun 14 15:16:01> <_tmp.hostname/alphanumeric/-._:[]> <_TAG/alphanumeric/-._>[<process.pid>]:<~/ignore/ ><message>"
+    - "<event.start/Jun 14 15:16:01> <_tmp.hostname/alphanumeric/-._:[]> <_TAG/alphanumeric/-._>:<~/ignore/ ><message>"
+  normalize:
+    - map:
+        - host.hostname: $_tmp.hostname
+        - related.hosts: array_append($host.hostname)
+        - process.name: rename($_TAG)
+        - _tmp: delete()

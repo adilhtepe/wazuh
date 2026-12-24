@@ -1,0 +1,7 @@
+/etc/config/netaudit
+/etc/wazuh-netaudit/
+/etc/init.d/netaudit-mirror
+/etc/init.d/wazuh-netaudit-agent
+/etc/hotplug.d/iface/90-netaudit-mirror
+/usr/sbin/netaudit-mirror
+/usr/bin/wazuh-netaudit-agent

@@ -1,0 +1,43 @@
+# Additions to the official single-node deployment (run from wazuh-docker/single-node):
+#   docker compose -p netaudit -f docker-compose.yml -f ../../docker-compose.netaudit.yml up -d
+services:
+  # The manager built from the fork (scripts/build-manager-image.sh) instead of
+  # the published image.
+  wazuh.manager:
+    image: netaudit-wazuh-manager:local
+
+  # Network sensor. Runs in the host network namespace because it terminates
+  # the GRE mirror the router sends to this host.
+  netaudit.sensor:
+    build: ../../sensor
+    image: netaudit-sensor:local
+    container_name: netaudit-sensor
+    restart: always
+    network_mode: host
+    cap_add: [NET_ADMIN, NET_RAW, SYS_NICE]
+    depends_on:
+      wazuh.manager:
+        condition: service_healthy
+    environment:
+      - MIRROR_IF=netaudit0
+      - MIRROR_LOCAL=192.168.2.100
+      - MIRROR_REMOTE=192.168.2.1
+      - HOME_NET=[192.168.2.0/24,192.168.3.0/24,fd26:baac:bdfa::/48]
+    secrets:
+      - source: enroll_password
+        target: authd.pass
+    volumes:
+      - ../../sensor/agent.json:/etc/wazuh-netaudit/agent.json:ro
+      - ./config/root-ca/certs/root-ca.pem:/etc/wazuh-netaudit/root-ca.pem:ro
+      - netaudit_sensor_state:/var/lib/wazuh-netaudit
+      - netaudit_suricata_logs:/var/log/suricata
+      - netaudit_suricata_rules:/var/lib/suricata
+
+secrets:
+  enroll_password:
+    file: ../../secrets/authd.pass
+
+volumes:
+  netaudit_sensor_state:
+  netaudit_suricata_logs:
+  netaudit_suricata_rules:

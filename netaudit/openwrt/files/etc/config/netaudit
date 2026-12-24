@@ -1,0 +1,10 @@
+config mirror 'mirror'
+	option enabled '1'
+	# Host that runs the Suricata sensor (other end of the GRETAP tunnel).
+	option collector '192.168.2.100'
+	# Address of this router on the network that reaches the collector.
+	option local '192.168.2.1'
+	# Devices whose traffic is mirrored, in both directions. Bridge devices
+	# see everything the router routes to or from that network.
+	list interface 'br-lan'
+	list interface 'br-iot'

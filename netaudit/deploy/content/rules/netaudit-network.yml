@@ -1,0 +1,211 @@
+# Network audit rules over events that standard integrations decode: Suricata
+# EVE records from the sensor (wazuh.integration.name suricata) and the router's
+# firewall log (linux, event.action connection-denied). The integration holds
+# rules only. The LAN (192.168.2.0/24) and IoT (192.168.3.0/24) networks are
+# this site's; change them in the IoT rule if the router's networks change.
+integration: netaudit-network
+rules:
+  - metadata:
+      title: Router firewall blocked an outbound connection - {{source.ip}} to {{destination.ip}}
+      description: >-
+        The router's firewall rejected or dropped a connection a local device
+        tried to open through the WAN interface. It shows which device attempts
+        traffic the firewall policy forbids.
+      references:
+        - https://openwrt.org/docs/guide-user/firewall/firewall_configuration
+    status: experimental
+    level: low
+    logsource: {product: netaudit-network, service: firewall}
+    detection:
+      condition: selection
+      selection:
+        event.action: connection-denied
+        observer.egress.interface.name: wan
+    falsepositives:
+      - Devices that probe a blocked service and fall back to an allowed one
+    tags: [attack.command-and-control, attack.t1571]
+    mitre:
+      tactic: {id: [TA0011], name: [Command and Control]}
+      technique: {id: [T1571], name: [Non-Standard Port]}
+
+  - metadata:
+      title: Router firewall blocked an inbound connection to a remote-access port - {{source.ip}}
+      description: >-
+        The router's firewall rejected or dropped a connection that arrived on
+        the WAN interface for a remote-access or file-sharing port (SSH, Telnet,
+        SMB, RDP, VNC, WinRM).
+      references:
+        - https://attack.mitre.org/techniques/T1133/
+    status: experimental
+    level: low
+    logsource: {product: netaudit-network, service: firewall}
+    detection:
+      condition: selection
+      selection:
+        event.action: connection-denied
+        observer.ingress.interface.name: wan
+        destination.port: [22, 23, 135, 139, 445, 2323, 3389, 5900, 5985, 5986]
+    falsepositives:
+      - Internet-wide scanners, when the WAN address is public
+    tags: [attack.initial-access, attack.t1133]
+    mitre:
+      tactic: {id: [TA0001], name: [Initial Access]}
+      technique: {id: [T1133], name: [External Remote Services]}
+
+  - metadata:
+      title: IoT network device connected to the LAN - {{source.ip}} to {{destination.ip}}
+      description: >-
+        Suricata recorded a flow that a device on the IoT network
+        (192.168.3.0/24) opened to a device on the LAN (192.168.2.0/24). The two
+        networks are separated so that IoT devices cannot reach the LAN.
+      references:
+        - https://attack.mitre.org/techniques/T1021/
+    status: experimental
+    level: medium
+    logsource: {product: netaudit-network, service: suricata}
+    detection:
+      condition: selection
+      selection:
+        wazuh.integration.name: suricata
+        event.code: flow
+        source.ip|cidr: 192.168.3.0/24
+        destination.ip|cidr: 192.168.2.0/24
+    falsepositives:
+      - An IoT device that is allowed to reach one LAN service, such as a home automation hub
+    tags: [attack.lateral-movement, attack.t1021]
+    mitre:
+      tactic: {id: [TA0008], name: [Lateral Movement]}
+      technique: {id: [T1021], name: [Remote Services]}
+
+  - metadata:
+      title: Outbound Telnet, FTP, SMB, RDP or VNC to the Internet - {{source.ip}} to {{destination.ip}}
+      description: >-
+        Suricata recorded a flow from a local device to a public address on a
+        port of a protocol that does not belong on the Internet: Telnet and FTP
+        send credentials in clear text, SMB leaks NTLM hashes, RDP and VNC give
+        remote control.
+      references:
+        - https://attack.mitre.org/techniques/T1048/
+    status: experimental
+    level: medium
+    logsource: {product: netaudit-network, service: suricata}
+    detection:
+      condition: selection and selection_local and not filter_private
+      selection:
+        wazuh.integration.name: suricata
+        event.code: flow
+        network.transport: tcp
+        destination.port: [21, 23, 139, 445, 2323, 3389, 5900]
+      selection_local:
+        source.ip|cidr: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+      filter_private:
+        destination.ip|cidr:
+          - 10.0.0.0/8
+          - 172.16.0.0/12
+          - 192.168.0.0/16
+          - 100.64.0.0/10
+          - 169.254.0.0/16
+    falsepositives:
+      - A remote server that is administered over one of these protocols on purpose
+    tags: [attack.exfiltration, attack.t1048]
+    mitre:
+      tactic: {id: [TA0010], name: [Exfiltration]}
+      technique: {id: [T1048], name: [Exfiltration Over Alternative Protocol]}
+
+  - metadata:
+      title: Executable or script downloaded over clear-text HTTP - {{url.domain}}
+      description: >-
+        Suricata recorded an HTTP request, without TLS, for a file whose name
+        ends like a program, installer or script. Anything on the path can
+        replace such a file, and malware droppers fetch their payload this way.
+      references:
+        - https://attack.mitre.org/techniques/T1105/
+    status: experimental
+    level: medium
+    logsource: {product: netaudit-network, service: suricata}
+    detection:
+      condition: selection
+      selection:
+        wazuh.integration.name: suricata
+        event.code: http
+        url.path|endswith:
+          - .exe
+          - .dll
+          - .msi
+          - .scr
+          - .ps1
+          - .bat
+          - .vbs
+          - .hta
+          - .jar
+          - .apk
+          - .sh
+          - .elf
+          - .bin
+    falsepositives:
+      - Software updaters that verify a signature after an HTTP download
+    tags: [attack.command-and-control, attack.t1105]
+    mitre:
+      tactic: {id: [TA0011], name: [Command and Control]}
+      technique: {id: [T1105], name: [Ingress Tool Transfer]}
+
+  - metadata:
+      title: HTTP request to a public IP address without a host name - {{destination.ip}}
+      description: >-
+        Suricata recorded a clear-text HTTP request whose Host header is an IP
+        address, sent to a public address. Ordinary web traffic names a host;
+        malware and scanners often do not.
+      references:
+        - https://attack.mitre.org/techniques/T1071/001/
+    status: experimental
+    level: low
+    logsource: {product: netaudit-network, service: suricata}
+    detection:
+      condition: selection and not filter_private
+      selection:
+        wazuh.integration.name: suricata
+        event.code: http
+        # Write a literal dot as [.]: with \. the rule is accepted but never
+        # matches. Without ^ and $ the expression matches inside a longer value.
+        url.domain|re: '^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+(:[0-9]+)?$'
+      filter_private:
+        destination.ip|cidr:
+          - 10.0.0.0/8
+          - 172.16.0.0/12
+          - 192.168.0.0/16
+          - 100.64.0.0/10
+          - 169.254.0.0/16
+    falsepositives:
+      - Devices that reach a cloud service or a connectivity check by address
+    tags: [attack.command-and-control, attack.t1071.001]
+    mitre:
+      tactic: {id: [TA0011], name: [Command and Control]}
+      technique: {id: [T1071], name: [Application Layer Protocol]}
+      subtechnique: {id: [T1071.001], name: [Web Protocols]}
+
+  - metadata:
+      title: Deprecated TLS or SSL version negotiated - {{destination.ip}}
+      description: >-
+        Suricata recorded a TLS handshake that settled on TLS 1.0, TLS 1.1 or
+        SSL. These versions are deprecated (RFC 8996) and their traffic can be
+        decrypted or downgraded.
+      references:
+        - https://www.rfc-editor.org/rfc/rfc8996
+    status: experimental
+    level: low
+    logsource: {product: netaudit-network, service: suricata}
+    detection:
+      condition: selection and (selection_tls or selection_ssl)
+      selection:
+        wazuh.integration.name: suricata
+        event.code: tls
+      selection_tls:
+        tls.version: ['1.0', '1.1']
+      selection_ssl:
+        tls.version_protocol: ssl
+    falsepositives:
+      - Old embedded devices that support nothing newer
+    tags: [attack.credential-access, attack.t1557]
+    mitre:
+      tactic: {id: [TA0006], name: [Credential Access]}
+      technique: {id: [T1557], name: [Adversary-in-the-Middle]}

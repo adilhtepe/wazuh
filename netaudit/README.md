@@ -1,0 +1,101 @@
+# Wazuh 5 ağ denetimi kurulumu
+
+> Bu dizin, kurulumun yapıldığı makinedeki çalışma dizininin kopyasıdır. Aşağıdaki yollar bu dizine göredir; `src/` ve `upstream-pr/` bu deponun kendisi ve PR dalıdır, `deploy/wazuh-docker/` yalnızca resmi `wazuh-docker` v5.0.0'dan farklı dosyaları içerir (bkz. `deploy/wazuh-docker/README.md`).
+
+OpenWrt router'dan geçen trafiğin bir kopyası bu makineye akar, Suricata ile incelenir ve
+Wazuh 5.0'a olay olarak düşer. Router'ın kendi günlükleri (SSH girişleri, DHCP kiraları,
+Wi-Fi istemcileri, güvenlik duvarı retleri) de aynı Wazuh'a gider.
+
+```
+LAN / IoT cihazları
+      │
+┌─────┴───────────── OpenWrt router (192.168.2.1) ──────────────┐
+│ br-lan, br-iot ──tc mirred──► netaudit0 (GRETAP) ─────────┐   │
+│ logread -f ──► wazuh-netaudit-agent (agent 002) ───────┐  │   │
+└────────────────────────────────────────────────────────┼──┼───┘
+                                              HTTPS 1517 │  │ GRE
+┌──────────────────── bu makine (192.168.2.100) ─────────┼──┼───┐
+│ netaudit-sensor: netaudit0 ► Suricata ► eve.json       │  │   │
+│                  └► wazuh-netaudit-agent (agent 001) ──┤◄─┘   │
+│ netaudit-wazuh.manager  (fork'tan derlenen 5.0.0) ◄────┘      │
+│ netaudit-wazuh.indexer  (olaylar, dekoderler, kurallar)       │
+│ netaudit-wazuh.dashboard  https://192.168.2.100:5601          │
+└───────────────────────────────────────────────────────────────┘
+```
+
+## Dizinler
+
+| Yol | İçerik |
+|---|---|
+| `src/` | `adilhtepe/wazuh` fork'unun klonu (`origin`), `upstream` = `wazuh/wazuh`. `netaudit/5.0.0` dalı çalışan manager'ın derlendiği kaynak. |
+| `upstream-pr/` | Upstream PR dalının çalışma ağacı (`enhancement/suricata-eve-localfile-template`, `main` tabanlı). |
+| `deploy/wazuh-docker/` | Resmi `wazuh-docker` v5.0.0 tek düğüm düzeni; manager imajı yerel RPM'den derlenir. |
+| `deploy/sensor/` | Suricata sensör imajı (GRETAP alıcısı + Suricata + ajan). |
+| `deploy/content/` | Custom alan dekoderleri (OpenWrt dropbear, dnsmasq-dhcp, hostapd) ve `rules/` altında tespit kuralları. |
+| `deploy/scripts/` | İndexer API sarmalayıcısı, entegrasyon açma, içerik yükleme, logtest. |
+| `deploy/secrets/` | Kayıt parolası ve CA sertifikası kopyası (git'e konmaz). |
+| `netaudit-agent/` | Go ile yazılmış ajan (Wazuh 5 HTTPS ajan API'si). |
+| `openwrt/` | Router dosyaları ve `deploy.sh`. |
+| `docs/upstream-pr.md` | Upstream PR taslağı ve katkı kontrol listesi. |
+
+## Sunucu
+
+```bash
+cd deploy/wazuh-docker/single-node
+docker compose -p netaudit -f docker-compose.yml -f ../../docker-compose.netaudit.yml up -d
+```
+
+- Dashboard: `https://192.168.2.100:5601`, kullanıcı `admin`, parola
+  `deploy/wazuh-docker/single-node/config/credentials/indexer.env` içindeki
+  `WAZUH_INDEXER_ADMIN_PASSWORD`.
+- Manager imajını fork'tan yeniden derlemek: `deploy/scripts/build-manager-image.sh`.
+- Standart içerikte kapalı gelen entegrasyonu açmak:
+  `deploy/scripts/enable-integration.sh suricata iptables`.
+- Custom dekoderleri veya kuralları değiştirdikten sonra:
+
+  ```bash
+  deploy/scripts/load-content.py draft          # taslağa yükle (engine doğrular)
+  deploy/scripts/load-content.py promote draft  # test alanına al
+  deploy/scripts/logtest-openwrt.sh test        # örnek satırlarla dene
+  deploy/scripts/ruletest.py test               # kuralları örnek olaylarla dene
+  deploy/scripts/load-content.py promote test   # canlıya (custom) al
+  deploy/scripts/load-content.py detectors      # kural eklendi veya silindiyse dedektörleri güncelle
+  ```
+
+## Router
+
+```bash
+openwrt/deploy.sh          # ssh host "openwrt"; tekrar çalıştırmak güvenlidir
+```
+
+Router'da yapılanlar:
+
+- `kmod-gre` paketi kuruldu.
+- `/etc/config/netaudit`, `/usr/sbin/netaudit-mirror`, `/etc/init.d/netaudit-mirror`,
+  `/etc/hotplug.d/iface/90-netaudit-mirror`: `br-lan` ve `br-iot` üzerindeki her çerçeve
+  `netaudit0` GRETAP tüneline kopyalanır. Diğer tc filtreleri (ör. `vbanhub`) çalışmaya devam eder.
+- `/usr/bin/wazuh-netaudit-agent`, `/etc/init.d/wazuh-netaudit-agent`, `/etc/wazuh-netaudit/`:
+  `logread -f` çıktısını RFC 3164 biçiminde manager'a yollar.
+- `firewall.@zone[1]` (wan) için `log=1`, `log_limit=10/second`.
+- `/lib/upgrade/keep.d/netaudit`: dosyalar sysupgrade'de korunur.
+
+Geri almak:
+
+```bash
+ssh openwrt '/etc/init.d/netaudit-mirror stop; /etc/init.d/netaudit-mirror disable
+/etc/init.d/wazuh-netaudit-agent stop; /etc/init.d/wazuh-netaudit-agent disable
+uci delete firewall.@zone[1].log; uci delete firewall.@zone[1].log_limit; uci commit firewall; fw4 reload'
+```
+
+Durum: `ssh openwrt /usr/sbin/netaudit-mirror status`
+
+## Sınırlar
+
+- Yalnızca router'ın yönlendirdiği (ve router'ın kendisine giden/gelen) trafik aynalanır.
+  Aynı ağdaki iki cihaz arasında switch veya Wi-Fi köprüsü üzerinden geçen trafik router
+  CPU'suna uğramadığı için görülmez.
+- Şifreli trafiğin içeriği görülmez; TLS SNI/JA3, DNS, akış kayıtları ve imza eşleşmeleri görülür.
+- Ayna, LAN bağlantısındaki trafiği yaklaşık ikiye katlar; tam boy çerçeveler GRE başlığı
+  yüzünden parçalanır.
+- Wazuh 5'te dekoderler ve kurallar indexer'da yaşar (CTI içeriği). Custom dekoderler bu
+  kurulumun indexer verisindedir; kaynağı `deploy/content/` altındadır.

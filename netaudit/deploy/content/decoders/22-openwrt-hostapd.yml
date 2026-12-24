@@ -1,0 +1,53 @@
+integration: openwrt
+resource:
+  name: decoder/openwrt-hostapd/0
+  enabled: true
+  parents: [decoder/openwrt-syslog/0]
+  metadata:
+    title: OpenWrt hostapd decoder
+    author: Adil Hüsrev Tepe
+    description: >-
+      hostapd access point events for Wi-Fi clients: authentication, association,
+      completed key handshake, disconnection, and a possible wrong passphrase
+      (AP-STA-POSSIBLE-PSK-MISMATCH), which is authentication-failure with outcome
+      failure.
+    module: hostapd
+    references: ["https://w1.fi/hostapd/"]
+    versions: ["Wazuh 5.*"]
+  check: $process.name == hostapd
+  normalize:
+    - map:
+        - event.dataset: openwrt-hostapd
+        - event.category: array_append(network)
+    - parse|message:
+        - "<observer.ingress.interface.name>: STA <client.mac> <_tmp.detail>"
+        - "<observer.ingress.interface.name>: <_tmp.event> <client.mac> <_tmp.detail>"
+        - "<observer.ingress.interface.name>: <_tmp.event> <client.mac>"
+    - check: contains($message, 'AP-STA-CONNECTED') OR contains($message, 'EAPOL-4WAY-HS-COMPLETED')
+      map:
+        - event.type: array_append(connection, start)
+        - event.action: wifi-client-connected
+        - event.outcome: success
+    - check: contains($message, 'AP-STA-DISCONNECTED') OR contains($message, ' disassociated') OR contains($message, ' deauthenticated')
+      map:
+        - event.type: array_append(connection, end)
+        - event.action: wifi-client-disconnected
+    - check: contains($message, 'AP-STA-POSSIBLE-PSK-MISMATCH')
+      map:
+        - event.category: array_append(authentication)
+        - event.type: array_append(info)
+        - event.action: authentication-failure
+        - event.outcome: failure
+    - check: "contains($message, 'IEEE 802.11: authenticated') OR contains($message, 'IEEE 802.11: associated')"
+      map:
+        - event.type: array_append(connection, info)
+        - event.action: wifi-client-associating
+    - check:
+        - client.mac: exists()
+      map:
+        - client.mac: replace(':', '-')
+        - client.mac: uppercase($client.mac)
+    - check:
+        - _tmp: exists()
+      map:
+        - _tmp: delete()

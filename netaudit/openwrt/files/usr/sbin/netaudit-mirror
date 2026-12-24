@@ -1,0 +1,92 @@
+#!/bin/sh
+# Mirror the traffic of the configured devices to a collector over GRETAP.
+#
+# Every frame entering or leaving a mirrored device is cloned (tc mirred) into
+# the tunnel device, which encapsulates it in GRE towards the collector. The
+# original traffic is not altered or delayed by the collector.
+
+. /lib/functions.sh
+
+DEV=netaudit0
+PREF_SKIP=10    # lets the tunnel's own GRE packets through unmirrored
+PREF_MIRROR=11  # mirrors everything else; lower than any other filter here
+
+load() {
+	config_load netaudit
+	config_get_bool enabled mirror enabled 0
+	config_get collector mirror collector
+	config_get local mirror local
+	interfaces=
+	config_list_foreach mirror interface add_interface
+}
+add_interface() { interfaces="$interfaces $1"; }
+
+clear_filters() {
+	for dir in ingress egress; do
+		tc filter del dev "$1" "$dir" pref "$PREF_SKIP" 2>/dev/null
+		tc filter del dev "$1" "$dir" pref "$PREF_MIRROR" 2>/dev/null
+	done
+}
+
+start() {
+	load
+	[ "$enabled" = 1 ] || { stop; return 0; }
+	[ -n "$collector" ] && [ -n "$local" ] || { echo "netaudit: collector and local are required" >&2; return 1; }
+
+	# Start from a clean state so that a changed configuration takes effect.
+	for dev in $interfaces; do
+		ip link show "$dev" >/dev/null 2>&1 && clear_filters "$dev"
+	done
+	ip link del "$DEV" 2>/dev/null
+
+	# A full-size frame no longer fits one packet after the 38 bytes of GRE
+	# and Ethernet overhead. nopmtudisc with ignore-df lets the router fragment
+	# the outer packet even when the mirrored packet has DF set; without
+	# ignore-df those copies are dropped and never reach the collector.
+	ip link add "$DEV" type gretap local "$local" remote "$collector" ttl 64 \
+		nopmtudisc ignore-df || return 1
+	ip link set "$DEV" addrgenmode none 2>/dev/null
+	# Frames of any size the mirrored devices carry must fit the tunnel device.
+	ip link set "$DEV" mtu 1600 up || return 1
+
+	for dev in $interfaces; do
+		ip link show "$dev" >/dev/null 2>&1 || continue
+		tc qdisc add dev "$dev" clsact 2>/dev/null # keeps a clsact that is already there
+		# The encapsulated copies leave through a mirrored device themselves.
+		# Mirroring them again would loop, so they pass untouched.
+		tc filter add dev "$dev" egress pref "$PREF_SKIP" protocol ip u32 \
+			match ip protocol 47 0xff match ip dst "$collector/32" action ok
+		for dir in ingress egress; do
+			# "continue" hands the packet to the filters that follow, so other
+			# users of the hook keep working.
+			tc filter add dev "$dev" "$dir" pref "$PREF_MIRROR" matchall \
+				action mirred egress mirror dev "$DEV" continue
+		done
+	done
+}
+
+stop() {
+	load
+	for dev in $interfaces; do
+		ip link show "$dev" >/dev/null 2>&1 && clear_filters "$dev"
+	done
+	ip link del "$DEV" 2>/dev/null
+	return 0
+}
+
+status() {
+	load
+	ip -s link show "$DEV" 2>/dev/null || { echo "netaudit: mirror is down"; return 1; }
+	for dev in $interfaces; do
+		for dir in ingress egress; do
+			echo "== $dev $dir"
+			tc -s filter show dev "$dev" "$dir" pref "$PREF_MIRROR" 2>/dev/null | grep -E 'mirred|Sent'
+		done
+	done
+}
+
+case "$1" in
+	start|stop|status) "$1" ;;
+	restart) stop; start ;;
+	*) echo "usage: $0 start|stop|restart|status" >&2; exit 1 ;;
+esac

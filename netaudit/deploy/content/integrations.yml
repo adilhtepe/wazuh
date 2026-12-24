@@ -1,0 +1,21 @@
+# Integrations of the custom space, in policy order. Each decoder file names the
+# integration it belongs to by title. detector_indices names the event indices
+# (wazuh-events-v5-<name>) the integration's detector reads when its rules match
+# events of other integrations; the default is the integration's own category.
+- title: netaudit-core
+  category: unclassified
+  description: >-
+    Root and syslog decoders of the custom space. An event that only these
+    decoders accept stays unclassified and is not indexed.
+- title: openwrt
+  category: network-activity
+  description: >-
+    OpenWrt router services: Dropbear SSH logins, dnsmasq DHCP leases and
+    hostapd Wi-Fi client events.
+- title: netaudit-network
+  category: security
+  description: >-
+    Network audit rules over events that standard integrations decode: Suricata
+    flow, HTTP and TLS records and the router's firewall log. Rules only.
+  # Suricata events are in security, the firewall log (linux) in system-activity.
+  detector_indices: [security, system-activity, network-activity]

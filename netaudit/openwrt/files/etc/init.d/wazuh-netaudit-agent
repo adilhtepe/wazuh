@@ -1,0 +1,15 @@
+#!/bin/sh /etc/rc.common
+# Ships the system log to the Wazuh manager. See /etc/wazuh-netaudit/agent.json.
+
+START=96
+STOP=10
+USE_PROCD=1
+
+start_service() {
+	procd_open_instance
+	procd_set_param command /usr/bin/wazuh-netaudit-agent -config /etc/wazuh-netaudit/agent.json
+	procd_set_param respawn 3600 10 0
+	procd_set_param stderr 1
+	procd_set_param nice 10
+	procd_close_instance
+}

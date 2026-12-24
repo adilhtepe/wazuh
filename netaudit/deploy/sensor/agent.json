@@ -1,0 +1,14 @@
+{
+  "manager": "https://192.168.2.100:1517/wazuh-manager",
+  "ca_file": "/etc/wazuh-netaudit/root-ca.pem",
+  "enroll_password_file": "/run/secrets/authd.pass",
+  "state_file": "/var/lib/wazuh-netaudit/identity.json",
+  "name": "netaudit-sensor",
+  "os_name": "AlmaLinux",
+  "os_version": "9",
+  "os_platform": "almalinux",
+  "host_ip": "192.168.2.100",
+  "inputs": [
+    { "type": "file", "path": "/var/log/suricata/eve.json" }
+  ]
+}
