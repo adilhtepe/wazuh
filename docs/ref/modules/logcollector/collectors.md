@@ -41,6 +41,8 @@ Reads JSON-encoded log files one line at a time. Each line must be a valid JSON 
 </localfile>
 ```
 
+On a fresh installation, the agent adds this block for the Suricata EVE log, `/var/log/suricata/eve.json`, when the file exists. The events are only decoded once the `suricata` integration is enabled in the standard ruleset: see [Enable the integration's ruleset first](../integrations/README.md#enable-the-integrations-ruleset-first).
+
 ---
 
 ## eventchannel — Windows Event Channel

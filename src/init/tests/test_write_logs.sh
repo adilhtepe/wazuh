@@ -162,6 +162,14 @@ ssm="  <localfile>
 host amazon/ssm/amazon-ssm-agent.log
 same "Amazon SSM Agent log present" "$(blocks "$journald" "$active_responses" "$ssm")" "$(write_logs journald add)"
 
+# --------------------------------------------------------------------------------- Suricata EVE log
+host suricata/eve.json
+same "Suricata EVE log present" \
+    "$(blocks "$journald" "$active_responses" "$(localfile json "$LOG/suricata/eve.json")")" \
+    "$(write_logs journald add)"
+
+same "Suricata EVE log in the installer summary" "    -- $LOG/suricata/eve.json" "$(write_logs journald echo)"
+
 # ------------------------------------------------------------------------------------- *.xml blocks
 mkdir -p "$TMP/blocks"
 printf '  <localfile>\n    <location>%s</location>\n  </localfile>' "$LOG/no-eol.log" > "$TMP/blocks/no-eol.xml"
