@@ -6,6 +6,17 @@ services:
   wazuh.manager:
     image: netaudit-wazuh-manager:local
 
+  # Serve the dashboard with the host's Tailscale certificate (Let's Encrypt),
+  # so browsers trust https://<host>.<tailnet>.ts.net:5601. Renew before it
+  # expires (90 days):
+  #   tailscale cert --cert-file secrets/dashboard-tls/dashboard.pem \
+  #     --key-file secrets/dashboard-tls/dashboard-key.pem <host>.<tailnet>.ts.net
+  # and restart the dashboard. These mounts replace the self-signed pair.
+  wazuh.dashboard:
+    volumes:
+      - ../../secrets/dashboard-tls/dashboard.pem:/usr/share/wazuh-dashboard/config/certs/dashboard.pem:ro
+      - ../../secrets/dashboard-tls/dashboard-key.pem:/usr/share/wazuh-dashboard/config/certs/dashboard-key.pem:ro
+
   # Network sensor. Runs in the host network namespace because it terminates
   # the GRE mirror the router sends to this host.
   netaudit.sensor:

@@ -1,0 +1,5 @@
+# Domains removed from the url_domain indicators (scripts/ioc-exclude.py).
+# Each is a legitimate service that an open-source feed lists by mistake.
+controlplane.tailscale.com
+release-assets.githubusercontent.com
+example.com

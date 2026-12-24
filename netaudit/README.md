@@ -62,6 +62,13 @@ docker compose -p netaudit -f docker-compose.yml -f ../../docker-compose.netaudi
   deploy/scripts/load-content.py detectors      # kural eklendi veya silindiyse dedektörleri güncelle
   ```
 
+- Yanlış alarm veren IoC göstergelerini çıkarmak: alan adını
+  `deploy/content/ioc-exclusions/url_domain.txt` dosyasına ekleyip
+  `deploy/scripts/ioc-exclude.py` çalıştırın (`restore` geri yükler). Wazuh 5.0'da
+  bunun desteklenen bir yolu yok; betik içerik indeksini doğrudan düzenler ve bir
+  CTI güncellemesi göstergeyi geri getirebilir.
+- Sensörde kapatılan Suricata kuralları: `deploy/sensor/disable.conf`.
+
 ## Router
 
 ```bash
