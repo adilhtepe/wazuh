@@ -1,0 +1,15 @@
+# Addresses and networks no active response may block, one per line.
+# Always protected without an entry here: the Wazuh manager, this router, private
+# and Tailscale addresses, and anything routed through a VPN or a static route.
+
+# Public DNS resolvers
+1.1.1.1
+1.0.0.1
+8.8.8.8
+8.8.4.4
+9.9.9.9
+149.112.112.112
+
+# Tailscale coordination servers
+192.200.0.0/24
+199.165.136.0/24

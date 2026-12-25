@@ -9,6 +9,15 @@
   "os_platform": "openwrt",
   "host_ip": "192.168.2.1",
   "max_queue": 5000,
+  "active_response": {
+    "enabled": true,
+    "enforce": [],
+    "wan_interface": "wan",
+    "isolate_networks": ["192.168.3.0/24"],
+    "protect_file": "/etc/wazuh-netaudit/protect.txt",
+    "max_timeout": 86400,
+    "max_per_hour": 30
+  },
   "inputs": [
     { "type": "command", "command": ["logread", "-f", "-t"], "location": "logread", "format": "openwrt-logread" }
   ]

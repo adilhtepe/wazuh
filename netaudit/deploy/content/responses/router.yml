@@ -1,0 +1,117 @@
+# Active responses run by the OpenWrt router (openwrt/, netaudit-agent/respond.go).
+#
+# One entry becomes a notification channel (what to run) and an Active Response
+# monitor (when). Wazuh 5.0 allows 10 of each.
+#
+#   when.rules       title of the detection rule, up to its first {{field}}
+#   when.categories  Suricata classification of the alert (rule.category)
+#   when.query       further condition, Lucene syntax. A field inside an array of
+#                    objects (wazuh.threat.enrichments.*) never matches here.
+#
+# "rules" and "categories" are alternatives; "query" narrows the result.
+#
+# Every response is a DRY RUN until its name, with the prefix "netaudit-", is
+# listed under active_response.enforce in the router's /etc/wazuh-netaudit/agent.json. The
+# router refuses private addresses, VPN routes and protected hosts in any case.
+#
+# Left out on purpose, because of what they match on a normal network:
+#   ET SCAN Potential SSH Scan OUTBOUND, SSDP amplification, HTTP to a bare IP
+#   address, clear-text downloads, Tor relays, old TLS versions.
+agent: openwrt-router
+responses:
+  - name: router-ssh-login-public
+    description: An SSH session on the router was opened from the Internet.
+    executable: block-ip
+    timeout: 3600
+    index: network-activity
+    when:
+      rules: ["OpenWrt SSH login from a public address"]
+
+  - name: router-ssh-probe
+    description: Failed or unknown-user SSH login on the router from the Internet.
+    executable: block-ip
+    timeout: 3600
+    index: network-activity
+    when:
+      rules: ["OpenWrt SSH failed login", "OpenWrt SSH login attempt for a nonexistent user"]
+      query: &public_source >-
+        NOT source.ip:("10.0.0.0/8" OR "172.16.0.0/12" OR "192.168.0.0/16" OR "100.64.0.0/10")
+
+  - name: malware-c2
+    description: Suricata recognised command and control traffic of malware.
+    executable: block-connection
+    timeout: 3600
+    index: security
+    when:
+      rules: ["Suricata alert - Malware command and control activity"]
+      categories:
+        - Malware Command and Control Activity Detected
+        - Domain Observed Used for C2 Detected
+
+  - name: malware-traffic
+    description: Suricata recognised a trojan, targeted malware or a coin miner.
+    executable: block-connection
+    timeout: 3600
+    index: security
+    when:
+      categories:
+        - A Network Trojan was detected
+        - Targeted Malicious Activity was Detected
+        - Crypto Currency Mining Activity Detected
+
+  - name: exploit-from-internet
+    description: An exploit or web attack that comes from the Internet.
+    executable: block-ip
+    timeout: 3600
+    index: security
+    when:
+      categories:
+        - Attempted Administrator Privilege Gain
+        - Attempted User Privilege Gain
+        - Successful Administrator Privilege Gain
+        - Web Application Attack
+        - Executable code was detected
+      query: *public_source
+
+  # Not ET CINS: that reputation list holds shared addresses (it matched a Google
+  # front end). Replies of web servers a client connected to are not an attack.
+  - name: hostile-network
+    description: Inbound traffic from an address on the Spamhaus DROP or compromised-host lists.
+    executable: block-ip
+    timeout: 86400
+    index: security
+    when:
+      query: >-
+        rule.name:(ET\ DROP* OR ET\ COMPROMISED*) AND NOT source.port:(80 OR 443) AND
+        NOT source.ip:("10.0.0.0/8" OR "172.16.0.0/12" OR "192.168.0.0/16" OR "100.64.0.0/10")
+
+  - name: phishing-exploit-kit
+    description: A client reached a phishing page or an exploit kit.
+    executable: block-connection
+    timeout: 3600
+    index: security
+    when:
+      categories:
+        - Successful Credential Theft Detected
+        - Possible Social Engineering Attempted
+        - Exploit Kit Activity Detected
+
+  # Keyed on our own rule, which only takes feeds that track malware
+  # infrastructure. The general-purpose feeds (emerging-threats-open, circl-osint,
+  # tweet-feed) list shared services such as controlplane.tailscale.com and
+  # release-assets.githubusercontent.com, some of them with confidence 100.
+  - name: threat-intel-match
+    description: Traffic to an indicator of a curated malware feed.
+    executable: block-connection
+    timeout: 3600
+    index: security
+    when:
+      rules: ["Traffic to a known malware host"]
+
+  - name: iot-isolation
+    description: An IoT device opened a connection to the home LAN.
+    executable: isolate-host
+    timeout: 1800
+    index: security
+    when:
+      rules: ["IoT network device connected to the LAN"]

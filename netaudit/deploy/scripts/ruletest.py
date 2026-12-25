@@ -31,6 +31,7 @@ OUT_PROTO = "Outbound Telnet, FTP, SMB, RDP or VNC to the Internet - {{source.ip
 HTTP_EXE = "Executable or script downloaded over clear-text HTTP - {{url.domain}}"
 HTTP_IP = "HTTP request to a public IP address without a host name - {{destination.ip}}"
 TLS_OLD = "Deprecated TLS or SSL version negotiated - {{destination.ip}}"
+MALWARE_HOST = "Traffic to a known malware host - {{destination.ip}}"
 
 P = "Dec 24 18:37:34 OpenWrt "
 RAW = [  # (raw line, expected titles)
@@ -66,6 +67,12 @@ def suri(code, src, dst, dport, **extra):
             "network": {"transport": "tcp"}, **extra}
 
 
+def intel(provider, kind="url_domain"):
+    return suri("tls", "192.168.2.100", "203.0.113.7", 443, wazuh={
+        "integration": {"name": "suricata"},
+        "threat": {"enrichments": [{"indicator": {"type": kind, "provider": provider, "name": "bad.example"}}]}})
+
+
 def http(dst, domain, path):
     return suri("http", "192.168.2.100", dst, 80, url={"domain": domain, "path": path, "original": path})
 
@@ -93,6 +100,9 @@ NORMALIZED = [  # (label, event, expected titles)
     ("tls 1.3", suri("tls", "192.168.2.100", "160.79.104.10", 443, tls={"version": "1.3", "version_protocol": "tls"}), []),
     ("tls 1.0", suri("tls", "192.168.3.20", "203.0.113.7", 443, tls={"version": "1.0", "version_protocol": "tls"}), [TLS_OLD]),
     ("ssl 3.0", suri("tls", "192.168.3.20", "203.0.113.7", 443, tls={"version": "3.0", "version_protocol": "ssl"}), [TLS_OLD]),
+    ("indicator of a malware feed", intel("threat-fox"), [MALWARE_HOST]),
+    ("address of a malware feed", intel("threat-fox", "connection"), [MALWARE_HOST]),
+    ("indicator of a general feed", intel("emerging-threats-open"), []),
 ]
 
 

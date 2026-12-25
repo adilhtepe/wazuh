@@ -69,6 +69,31 @@ docker compose -p netaudit -f docker-compose.yml -f ../../docker-compose.netaudi
   CTI güncellemesi göstergeyi geri getirebilir.
 - Sensörde kapatılan Suricata kuralları: `deploy/sensor/disable.conf`.
 
+## Aktif müdahale (active response)
+
+`deploy/content/responses/router.yml` dokuz müdahale tanımlar. Her biri Wazuh'ta bir Active Response
+kanalı ve bir monitör olur; kararı router'daki ajan uygular (`netaudit-agent/respond.go`).
+
+```bash
+deploy/scripts/load-responses.py preview 48   # son 48 saatte kaç kez tetiklenirdi
+deploy/scripts/load-responses.py apply        # kanalları ve monitörleri yükle
+deploy/scripts/load-responses.py status       # yüklü olanlar ve son 24 saatte tetiklenenler
+deploy/scripts/load-responses.py remove       # hepsini kaldır
+deploy/scripts/responsetest.py                # uçtan uca test (2-4 dakika)
+ssh openwrt logread -e active-response        # router'ın kararları
+```
+
+- **Varsayılan deneme modudur:** router ne yapacağını yazar, hiçbir şeyi engellemez. Bir müdahaleyi
+  açmak için adını `openwrt/files/etc/wazuh-netaudit/agent.json` içindeki `enforce` listesine ekleyip
+  (ör. `"netaudit-malware-c2"`) `openwrt/deploy.sh` çalıştırın.
+- Router şunları asla engellemez: özel ve Tailscale adresleri, manager, VPN veya sabit rota üzerinden
+  gidilen adresler, `protect.txt` içindekiler. 15 dakikadan eski olaylar ve süresiz engeller reddedilir;
+  saatte en çok 30 engel uygulanır.
+- Engeller ayrı bir nftables tablosunda, çekirdeğin saydığı süreyle durur; ajan dursa da süresi
+  dolunca kalkar. Görmek: `nft list table inet netaudit_ar`. Hepsini hemen kaldırmak:
+  `nft delete table inet netaudit_ar`.
+- `isolate-host` yalnızca router'dan geçen trafiği keser; aynı ağdaki cihazlar birbirine erişmeye devam eder.
+
 ## Router
 
 ```bash

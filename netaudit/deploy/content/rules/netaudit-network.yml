@@ -209,3 +209,33 @@ rules:
     mitre:
       tactic: {id: [TA0006], name: [Credential Access]}
       technique: {id: [T1557], name: [Adversary-in-the-Middle]}
+
+  # The standard "Malicious ... detected" rules match every feed. This one is what
+  # the threat-intel-match response (../responses/router.yml) keys on: an Active
+  # Response monitor cannot test wazuh.threat.enrichments itself, because it is an
+  # array of objects and such a condition is accepted but never matches there.
+  - metadata:
+      title: Traffic to a known malware host - {{destination.ip}}
+      description: >-
+        The destination matches an indicator of a feed that tracks malware
+        infrastructure (ThreatFox, CERT Polska, ESET, Cisco Talos). The
+        general-purpose feeds are left out because they also list shared
+        services.
+      references:
+        - https://threatfox.abuse.ch/
+        - https://cert.pl/en/warning-list/
+    status: experimental
+    level: high
+    logsource: {product: netaudit-network, service: suricata}
+    detection:
+      condition: selection
+      selection:
+        wazuh.integration.name: suricata
+        wazuh.threat.enrichments.indicator.type: [connection, url_domain, url_full]
+        wazuh.threat.enrichments.indicator.provider: [threat-fox, cert-polska, eset-malware-ioc, cisco-talos]
+    falsepositives:
+      - Shared hosting where another customer's site was compromised
+    tags: [attack.command-and-control, attack.t1071]
+    mitre:
+      tactic: {id: [TA0011], name: [Command and Control]}
+      technique: {id: [T1071], name: [Application Layer Protocol]}

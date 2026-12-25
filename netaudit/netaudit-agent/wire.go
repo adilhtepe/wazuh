@@ -221,20 +221,20 @@ func (c *client) enroll(password, name, groups string) (Identity, error) {
 	return id, nil
 }
 
-// post sends one authenticated request and retries once after correcting the
-// clock when the manager reports a stale token.
-func (c *client) post(id Identity, path, contentType string, body []byte) error {
+// post sends one authenticated request and returns the reply body. It retries
+// once after correcting the clock when the manager reports a stale token.
+func (c *client) post(id Identity, path, contentType string, body []byte) ([]byte, error) {
 	for attempt := 0; ; attempt++ {
 		bearer, err := c.agentBearer(id)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		status, out, hdr, err := c.do(path, bearer, contentType, body)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if status >= 200 && status < 300 {
-			return nil
+			return out, nil
 		}
 		apiErr := errorFrom(status, out)
 		if status == http.StatusUnauthorized && apiErr.Code == "stale_token" && attempt == 0 {
@@ -243,6 +243,6 @@ func (c *client) post(id Identity, path, contentType string, body []byte) error 
 				continue
 			}
 		}
-		return apiErr
+		return nil, apiErr
 	}
 }

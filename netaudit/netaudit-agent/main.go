@@ -1,7 +1,7 @@
 // wazuh-netaudit-agent is a small log-shipping agent for hosts the Wazuh agent
 // does not support (OpenWrt routers, minimal sensor containers). It enrolls with
-// a Wazuh 5.x manager over the agent HTTPS API, keeps the agent active and
-// forwards log lines as logcollector events.
+// a Wazuh 5.x manager over the agent HTTPS API, keeps the agent active,
+// forwards log lines as logcollector events and applies active responses.
 package main
 
 import (
@@ -44,6 +44,8 @@ type Config struct {
 	// FlushSeconds and MaxQueue bound latency and memory.
 	FlushSeconds int `json:"flush_seconds"`
 	MaxQueue     int `json:"max_queue"`
+	// ActiveResponse is off unless configured. See respond.go.
+	ActiveResponse ResponseConfig `json:"active_response"`
 }
 
 type event struct{ location, line string }
@@ -118,10 +120,12 @@ type agent struct {
 	id   Identity
 	host hostInfo
 	q    *queue
+	ar   *responder
 }
 
 func loadConfig(path string) (Config, error) {
-	cfg := Config{FlushSeconds: 5, MaxQueue: 20000, OSName: "Linux", OSPlatform: "linux", Groups: "default"}
+	cfg := Config{FlushSeconds: 5, MaxQueue: 20000, OSName: "Linux", OSPlatform: "linux", Groups: "default",
+		ActiveResponse: ResponseConfig{WANInterface: "wan", MaxTimeout: 86400, MaxPerHour: 30}}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return cfg, err
@@ -189,16 +193,26 @@ func (a *agent) enroll() error {
 }
 
 func (a *agent) control(msg any) error {
+	_, err := a.controlReply(msg)
+	return err
+}
+
+func (a *agent) controlReply(msg any) ([]byte, error) {
 	body, _ := json.Marshal(msg)
 	return a.c.post(a.id, "/control", "application/json", body)
 }
 
 func (a *agent) notify() error {
-	return a.control(map[string]any{
+	reply, err := a.controlReply(map[string]any{
 		"type":  "notify",
 		"agent": map[string]string{"version": agentVersion},
 		"host":  a.host,
 	})
+	if err != nil {
+		return err
+	}
+	a.ar.handle(reply)
+	return nil
 }
 
 // escapeLocation applies the queue:location:message escaping: a colon inside
@@ -231,7 +245,7 @@ func (a *agent) flush() error {
 		if len(ev) == 0 {
 			return nil
 		}
-		if err := a.c.post(a.id, "/stateless", "", a.batch(ev)); err != nil {
+		if _, err := a.c.post(a.id, "/stateless", "", a.batch(ev)); err != nil {
 			var apiErr *apiError
 			// A batch the manager rejects as malformed or too large would be
 			// rejected again: drop it rather than block the queue forever.
@@ -307,7 +321,7 @@ func main() {
 		log.Fatal(err)
 	}
 	hostname, _ := os.Hostname()
-	a := &agent{cfg: cfg, c: c, q: &queue{max: cfg.MaxQueue}, host: hostInfo{
+	a := &agent{cfg: cfg, c: c, ar: newResponder(cfg), q: &queue{max: cfg.MaxQueue}, host: hostInfo{
 		Hostname: hostname, Architecture: runtime.GOARCH, IP: cfg.HostIP,
 		OS: osInfo{Name: cfg.OSName, Version: cfg.OSVersion, Platform: cfg.OSPlatform, Type: "linux"},
 	}}
