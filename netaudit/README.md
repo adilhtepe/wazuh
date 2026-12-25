@@ -69,6 +69,13 @@ docker compose -p netaudit -f docker-compose.yml -f ../../docker-compose.netaudi
   CTI güncellemesi göstergeyi geri getirebilir.
 - Sensörde kapatılan Suricata kuralları: `deploy/sensor/disable.conf`.
 
+## Dünya haritası
+
+`deploy/scripts/load-dashboard.py` Wazuh arayüzüne "Ağ dünya haritası" panosunu yükler
+(menü > Dashboards): cihazların bağlandığı yerler, güvenlik bulguları ve ülke/şirket/cihaz tabloları.
+Ev konumu varsayılan olarak Türkiye'nin ortasıdır; değiştirmek için `--home BOYLAM,ENLEM` verin.
+Ülke sınırları panonun içindedir, harita için dışarıya istek gitmez.
+
 ## Aktif müdahale (active response)
 
 `deploy/content/responses/router.yml` dokuz müdahale tanımlar. Her biri Wazuh'ta bir Active Response

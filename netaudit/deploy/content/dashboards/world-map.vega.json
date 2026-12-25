@@ -1,0 +1,837 @@
+{
+ "$schema": "https://vega.github.io/schema/vega/v5.json",
+ "autosize": {
+  "type": "fit",
+  "contains": "padding"
+ },
+ "padding": 0,
+ "background": "#ffffff",
+ "signals": [
+  {
+   "name": "home",
+   "update": "@HOME@"
+  },
+  {
+   "name": "hover",
+   "value": null,
+   "on": [
+    {
+     "events": "@bubble:mouseover",
+     "update": "datum.key"
+    },
+    {
+     "events": "@bubble:mouseout",
+     "update": "null"
+    }
+   ]
+  },
+  {
+   "name": "unit",
+   "update": "min(width / 1000, height / 470)"
+  }
+ ],
+ "projections": [
+  {
+   "name": "world",
+   "type": "naturalEarth1",
+   "scale": {
+    "signal": "180 * unit"
+   },
+   "translate": [
+    {
+     "signal": "width / 2"
+    },
+    {
+     "signal": "height / 2 + 28 * unit"
+    }
+   ]
+  }
+ ],
+ "data": [
+  {
+   "name": "countries",
+   "values": "@WORLD@",
+   "format": {
+    "type": "topojson",
+    "feature": "countries"
+   },
+   "transform": [
+    {
+     "type": "filter",
+     "expr": "datum.properties.name != 'Antarctica'"
+    }
+   ]
+  },
+  {
+   "name": "places",
+   "url": {
+    "index": "wazuh-events-v5-security*",
+    "body": {
+     "size": 0,
+     "query": {
+      "bool": {
+       "filter": [
+        {
+         "term": {
+          "event.code": "flow"
+         }
+        },
+        {
+         "exists": {
+          "field": "destination.geo.location"
+         }
+        },
+        {
+         "range": {
+          "@timestamp": {
+           "%timefilter%": true
+          }
+         }
+        },
+        "%dashboard_context-filter_clause%"
+       ],
+       "must": [
+        "%dashboard_context-must_clause%"
+       ],
+       "must_not": [
+        "%dashboard_context-must_not_clause%"
+       ]
+      }
+     },
+     "aggs": {
+      "grid": {
+       "geotile_grid": {
+        "field": "destination.geo.location",
+        "precision": 5,
+        "size": 300
+       },
+       "aggs": {
+        "center": {
+         "geo_centroid": {
+          "field": "destination.geo.location"
+         }
+        },
+        "country": {
+         "terms": {
+          "field": "destination.geo.country_name",
+          "size": 1
+         }
+        },
+        "city": {
+         "terms": {
+          "field": "destination.geo.city_name",
+          "size": 3
+         }
+        },
+        "org": {
+         "terms": {
+          "field": "destination.as.organization.name",
+          "size": 3
+         }
+        },
+        "devices": {
+         "cardinality": {
+          "field": "source.ip"
+         }
+        },
+        "bytes": {
+         "sum": {
+          "field": "network.bytes"
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "format": {
+    "property": "aggregations.grid.buckets"
+   },
+   "transform": [
+    {
+     "type": "formula",
+     "as": "lon",
+     "expr": "datum.center.location.lon"
+    },
+    {
+     "type": "formula",
+     "as": "lat",
+     "expr": "datum.center.location.lat"
+    },
+    {
+     "type": "formula",
+     "as": "country",
+     "expr": "length(datum.country.buckets) ? datum.country.buckets[0].key : 'Bilinmiyor'"
+    },
+    {
+     "type": "formula",
+     "as": "cities",
+     "expr": "length(datum.city.buckets) ? join(pluck(datum.city.buckets, 'key'), ', ') : '-'"
+    },
+    {
+     "type": "formula",
+     "as": "orgs",
+     "expr": "length(datum.org.buckets) ? join(pluck(datum.org.buckets, 'key'), ', ') : '-'"
+    },
+    {
+     "type": "geopoint",
+     "projection": "world",
+     "fields": [
+      "lon",
+      "lat"
+     ],
+     "as": [
+      "x",
+      "y"
+     ]
+    },
+    {
+     "type": "collect",
+     "sort": {
+      "field": "doc_count",
+      "order": "descending"
+     }
+    }
+   ]
+  },
+  {
+   "name": "arcs",
+   "source": "places",
+   "transform": [
+    {
+     "type": "formula",
+     "as": "line",
+     "expr": "{type: 'LineString', coordinates: [home, [datum.lon, datum.lat]]}"
+    },
+    {
+     "type": "geopath",
+     "projection": "world",
+     "field": "line",
+     "as": "path"
+    }
+   ]
+  },
+  {
+   "name": "findings",
+   "url": {
+    "index": "wazuh-findings-v5-security*",
+    "body": {
+     "size": 0,
+     "query": {
+      "bool": {
+       "filter": [
+        {
+         "terms": {
+          "wazuh.rule.level": [
+           "medium",
+           "high",
+           "critical"
+          ]
+         }
+        },
+        {
+         "exists": {
+          "field": "destination.geo.location"
+         }
+        },
+        {
+         "range": {
+          "@timestamp": {
+           "%timefilter%": true
+          }
+         }
+        },
+        "%dashboard_context-filter_clause%"
+       ],
+       "must": [
+        "%dashboard_context-must_clause%"
+       ],
+       "must_not": [
+        "%dashboard_context-must_not_clause%"
+       ]
+      }
+     },
+     "aggs": {
+      "grid": {
+       "geotile_grid": {
+        "field": "destination.geo.location",
+        "precision": 7,
+        "size": 200
+       },
+       "aggs": {
+        "center": {
+         "geo_centroid": {
+          "field": "destination.geo.location"
+         }
+        },
+        "country": {
+         "terms": {
+          "field": "destination.geo.country_name",
+          "size": 1
+         }
+        },
+        "title": {
+         "terms": {
+          "field": "wazuh.rule.title",
+          "size": 2
+         }
+        },
+        "ip": {
+         "terms": {
+          "field": "destination.ip",
+          "size": 3
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "format": {
+    "property": "aggregations.grid.buckets"
+   },
+   "transform": [
+    {
+     "type": "formula",
+     "as": "lon",
+     "expr": "datum.center.location.lon"
+    },
+    {
+     "type": "formula",
+     "as": "lat",
+     "expr": "datum.center.location.lat"
+    },
+    {
+     "type": "formula",
+     "as": "country",
+     "expr": "length(datum.country.buckets) ? datum.country.buckets[0].key : 'Bilinmiyor'"
+    },
+    {
+     "type": "geopoint",
+     "projection": "world",
+     "fields": [
+      "lon",
+      "lat"
+     ],
+     "as": [
+      "x",
+      "y"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "origin",
+   "values": [
+    {}
+   ],
+   "transform": [
+    {
+     "type": "formula",
+     "as": "lon",
+     "expr": "home[0]"
+    },
+    {
+     "type": "formula",
+     "as": "lat",
+     "expr": "home[1]"
+    },
+    {
+     "type": "geopoint",
+     "projection": "world",
+     "fields": [
+      "lon",
+      "lat"
+     ],
+     "as": [
+      "x",
+      "y"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "labels",
+   "source": "places",
+   "transform": [
+    {
+     "type": "window",
+     "groupby": [
+      "country"
+     ],
+     "sort": {
+      "field": "doc_count",
+      "order": "descending"
+     },
+     "ops": [
+      "row_number"
+     ],
+     "as": [
+      "nth"
+     ]
+    },
+    {
+     "type": "filter",
+     "expr": "datum.nth == 1"
+    },
+    {
+     "type": "window",
+     "sort": {
+      "field": "doc_count",
+      "order": "descending"
+     },
+     "ops": [
+      "row_number"
+     ],
+     "as": [
+      "rank"
+     ]
+    },
+    {
+     "type": "filter",
+     "expr": "datum.rank <= 6"
+    },
+    {
+     "type": "formula",
+     "as": "top",
+     "expr": "datum.y - sqrt(scale('size', datum.doc_count) / PI) - 5"
+    }
+   ]
+  },
+  {
+   "name": "hidden_labels",
+   "source": "labels",
+   "transform": [
+    {
+     "type": "cross",
+     "as": [
+      "a",
+      "b"
+     ],
+     "filter": "datum.a.rank < datum.b.rank && abs(datum.a.x - datum.b.x) < 3.2 * (length(datum.a.country) + length(datum.b.country)) && abs(datum.a.top - datum.b.top) < 14"
+    },
+    {
+     "type": "formula",
+     "as": "rank",
+     "expr": "datum.b.rank"
+    }
+   ]
+  },
+  {
+   "name": "shown_labels",
+   "source": "labels",
+   "transform": [
+    {
+     "type": "lookup",
+     "from": "hidden_labels",
+     "key": "rank",
+     "fields": [
+      "rank"
+     ],
+     "as": [
+      "hidden"
+     ]
+    },
+    {
+     "type": "filter",
+     "expr": "!datum.hidden"
+    }
+   ]
+  }
+ ],
+ "scales": [
+  {
+   "name": "size",
+   "type": "sqrt",
+   "zero": true,
+   "domain": {
+    "data": "places",
+    "field": "doc_count"
+   },
+   "range": [
+    {
+     "signal": "40 * unit"
+    },
+    {
+     "signal": "1500 * unit"
+    }
+   ]
+  },
+  {
+   "name": "width",
+   "type": "sqrt",
+   "domain": {
+    "data": "places",
+    "field": "doc_count"
+   },
+   "range": [
+    0.6,
+    3.5
+   ]
+  }
+ ],
+ "marks": [
+  {
+   "type": "shape",
+   "from": {
+    "data": "countries"
+   },
+   "interactive": false,
+   "encode": {
+    "update": {
+     "fill": {
+      "value": "#e9ebee"
+     },
+     "stroke": {
+      "value": "#ffffff"
+     },
+     "strokeWidth": {
+      "value": 0.6
+     }
+    }
+   },
+   "transform": [
+    {
+     "type": "geoshape",
+     "projection": "world"
+    }
+   ]
+  },
+  {
+   "type": "path",
+   "from": {
+    "data": "arcs"
+   },
+   "interactive": false,
+   "encode": {
+    "update": {
+     "path": {
+      "field": "path"
+     },
+     "stroke": {
+      "value": "#257de0"
+     },
+     "strokeWidth": {
+      "scale": "width",
+      "field": "doc_count"
+     },
+     "strokeOpacity": {
+      "signal": "hover == null ? 0.3 : hover == datum.key ? 0.9 : 0.08"
+     }
+    }
+   }
+  },
+  {
+   "name": "bubble",
+   "type": "symbol",
+   "from": {
+    "data": "places"
+   },
+   "encode": {
+    "update": {
+     "x": {
+      "field": "x"
+     },
+     "y": {
+      "field": "y"
+     },
+     "size": {
+      "scale": "size",
+      "field": "doc_count"
+     },
+     "fill": {
+      "value": "#257de0"
+     },
+     "stroke": {
+      "value": "#ffffff"
+     },
+     "strokeWidth": {
+      "value": 1.5
+     },
+     "fillOpacity": {
+      "signal": "hover == null || hover == datum.key ? 0.75 : 0.25"
+     },
+     "cursor": {
+      "value": "pointer"
+     },
+     "tooltip": {
+      "signal": "{title: datum.country, 'Şehir': datum.cities, 'Bağlantı': format(datum.doc_count, ','), 'Veri': format(datum.bytes.value / 1048576, ',.1f') + ' MB', 'Cihaz': datum.devices.value, 'Şirket': datum.orgs}"
+     }
+    }
+   }
+  },
+  {
+   "name": "finding",
+   "type": "symbol",
+   "from": {
+    "data": "findings"
+   },
+   "encode": {
+    "update": {
+     "x": {
+      "field": "x"
+     },
+     "y": {
+      "field": "y"
+     },
+     "shape": {
+      "value": "triangle-up"
+     },
+     "size": {
+      "signal": "max(110, 170 * unit)"
+     },
+     "fill": {
+      "value": "#dc3c3d"
+     },
+     "stroke": {
+      "value": "#ffffff"
+     },
+     "strokeWidth": {
+      "value": 1.5
+     },
+     "tooltip": {
+      "signal": "{title: 'Güvenlik bulgusu: ' + datum.country, 'Bulgu': join(pluck(datum.title.buckets, 'key'), ' | '), 'Adres': join(pluck(datum.ip.buckets, 'key'), ', '), 'Sayı': datum.doc_count}"
+     }
+    }
+   }
+  },
+  {
+   "type": "symbol",
+   "interactive": false,
+   "encode": {
+    "update": {
+     "x": {
+      "field": "x"
+     },
+     "y": {
+      "field": "y"
+     },
+     "size": {
+      "value": 70
+     },
+     "fill": {
+      "value": "#191919"
+     },
+     "stroke": {
+      "value": "#ffffff"
+     },
+     "strokeWidth": {
+      "value": 2
+     }
+    }
+   },
+   "from": {
+    "data": "origin"
+   }
+  },
+  {
+   "type": "text",
+   "from": {
+    "data": "shown_labels"
+   },
+   "interactive": false,
+   "encode": {
+    "update": {
+     "x": {
+      "field": "x"
+     },
+     "y": {
+      "field": "top"
+     },
+     "fontSize": {
+      "value": 11
+     },
+     "fill": {
+      "value": "#191919"
+     },
+     "text": {
+      "field": "country"
+     },
+     "align": {
+      "value": "center"
+     },
+     "stroke": {
+      "value": "#ffffff"
+     },
+     "strokeWidth": {
+      "value": 3
+     }
+    }
+   }
+  },
+  {
+   "type": "text",
+   "from": {
+    "data": "shown_labels"
+   },
+   "interactive": false,
+   "encode": {
+    "update": {
+     "x": {
+      "field": "x"
+     },
+     "y": {
+      "field": "top"
+     },
+     "fontSize": {
+      "value": 11
+     },
+     "fill": {
+      "value": "#191919"
+     },
+     "text": {
+      "field": "country"
+     },
+     "align": {
+      "value": "center"
+     }
+    }
+   }
+  },
+  {
+   "type": "group",
+   "interactive": false,
+   "encode": {
+    "update": {
+     "x": {
+      "value": 12
+     },
+     "y": {
+      "signal": "height - 66"
+     }
+    }
+   },
+   "marks": [
+    {
+     "type": "symbol",
+     "encode": {
+      "update": {
+       "x": {
+        "value": 8
+       },
+       "y": {
+        "value": 8
+       },
+       "size": {
+        "value": 110
+       },
+       "fill": {
+        "value": "#257de0"
+       },
+       "fillOpacity": {
+        "value": 0.75
+       }
+      }
+     }
+    },
+    {
+     "type": "text",
+     "encode": {
+      "update": {
+       "x": {
+        "value": 22
+       },
+       "y": {
+        "value": 12
+       },
+       "fontSize": {
+        "value": 12
+       },
+       "fill": {
+        "value": "#666666"
+       },
+       "text": {
+        "value": "Bağlantı (büyüklük = sayı)"
+       }
+      }
+     }
+    },
+    {
+     "type": "symbol",
+     "encode": {
+      "update": {
+       "x": {
+        "value": 8
+       },
+       "y": {
+        "value": 28
+       },
+       "size": {
+        "value": 110
+       },
+       "shape": {
+        "value": "triangle-up"
+       },
+       "fill": {
+        "value": "#dc3c3d"
+       }
+      }
+     }
+    },
+    {
+     "type": "text",
+     "encode": {
+      "update": {
+       "x": {
+        "value": 22
+       },
+       "y": {
+        "value": 32
+       },
+       "fontSize": {
+        "value": 12
+       },
+       "fill": {
+        "value": "#666666"
+       },
+       "text": {
+        "value": "Güvenlik bulgusu (orta ve üstü)"
+       }
+      }
+     }
+    },
+    {
+     "type": "symbol",
+     "encode": {
+      "update": {
+       "x": {
+        "value": 8
+       },
+       "y": {
+        "value": 48
+       },
+       "size": {
+        "value": 70
+       },
+       "fill": {
+        "value": "#191919"
+       }
+      }
+     }
+    },
+    {
+     "type": "text",
+     "encode": {
+      "update": {
+       "x": {
+        "value": 22
+       },
+       "y": {
+        "value": 52
+       },
+       "fontSize": {
+        "value": 12
+       },
+       "fill": {
+        "value": "#666666"
+       },
+       "text": {
+        "value": "Ev ağı (yaklaşık)"
+       }
+      }
+     }
+    }
+   ]
+  }
+ ]
+}
