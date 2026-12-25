@@ -1,0 +1,83 @@
+# Rules over file integrity events. The folders they need are watched by the
+# agent groups in ../groups; without those, only /etc is scanned, on a schedule.
+integration: netaudit-host
+rules:
+  - metadata:
+      title: SSH authorized keys changed - {{file.path}}
+      description: >-
+        A file that lists the keys allowed to log in over SSH was created or
+        changed. An added key keeps working after a password change.
+      references:
+        - https://attack.mitre.org/techniques/T1098/004/
+    status: experimental
+    level: high
+    logsource: {product: netaudit-host, service: fim}
+    detection:
+      condition: selection
+      selection:
+        wazuh.integration.name: wazuh-fim
+        event.action: [created, modified]
+        file.path|endswith: [/.ssh/authorized_keys, /.ssh/authorized_keys2]
+    falsepositives:
+      - The owner adds or removes a key
+    tags: [attack.persistence, attack.t1098.004]
+    mitre:
+      tactic: {id: [TA0003], name: [Persistence]}
+      technique: {id: [T1098], name: [Account Manipulation]}
+      subtechnique: {id: [T1098.004], name: [SSH Authorized Keys]}
+
+  - metadata:
+      title: Systemd unit added or changed - {{file.path}}
+      description: >-
+        A systemd unit, or the link that enables it, was created or changed in
+        the system or a user's configuration. Such a program starts on its own.
+      references:
+        - https://attack.mitre.org/techniques/T1543/002/
+    status: experimental
+    level: medium
+    logsource: {product: netaudit-host, service: fim}
+    detection:
+      condition: selection and selection_place and selection_unit
+      selection:
+        wazuh.integration.name: wazuh-fim
+        event.action: [created, modified]
+      selection_place:
+        file.path|contains: [/etc/systemd/system/, /.config/systemd/user/]
+      # The suffixes leave out editor and backup files; .conf is a drop-in.
+      selection_unit:
+        file.path|endswith: [.service, .timer, .socket, .path, .conf]
+    falsepositives:
+      - Package installation and administration
+    tags: [attack.persistence, attack.t1543.002]
+    mitre:
+      tactic: {id: [TA0003], name: [Persistence]}
+      technique: {id: [T1543], name: [Create or Modify System Process]}
+      subtechnique: {id: [T1543.002], name: [Systemd Service]}
+
+  - metadata:
+      title: Cron job added or changed - {{file.path}}
+      description: >-
+        A system cron file or a user's crontab was created or changed. Cron runs
+        its commands on a schedule.
+      references:
+        - https://attack.mitre.org/techniques/T1053/003/
+    status: experimental
+    level: medium
+    logsource: {product: netaudit-host, service: fim}
+    detection:
+      condition: selection and selection_place and not filter_temporary
+      selection:
+        wazuh.integration.name: wazuh-fim
+        event.action: [created, modified]
+      selection_place:
+        file.path|startswith: [/etc/cron, /var/spool/cron/]
+      # crontab(1) writes a temporary file first.
+      filter_temporary:
+        file.path|contains: /tmp.
+    falsepositives:
+      - Package installation and administration
+    tags: [attack.persistence, attack.t1053.003]
+    mitre:
+      tactic: {id: [TA0003], name: [Persistence]}
+      technique: {id: [T1053], name: [Scheduled Task/Job]}
+      subtechnique: {id: [T1053.003], name: [Cron]}

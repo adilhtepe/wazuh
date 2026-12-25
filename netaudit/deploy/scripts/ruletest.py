@@ -4,7 +4,7 @@
   ruletest.py [space]     space: test (default) or custom
 
 Raw router log lines go through the engine and then the rules (POST /logtest).
-Suricata and firewall cases are normalized events, evaluated by the rules alone
+Suricata, firewall and file cases are normalized events, evaluated by the rules alone
 (POST /logtest/detection), because the standard decoders that produce them are
 not part of the custom spaces. Each case names the rule titles that must match;
 any other match of the integration under test is a failure.
@@ -32,6 +32,9 @@ HTTP_EXE = "Executable or script downloaded over clear-text HTTP - {{url.domain}
 HTTP_IP = "HTTP request to a public IP address without a host name - {{destination.ip}}"
 TLS_OLD = "Deprecated TLS or SSL version negotiated - {{destination.ip}}"
 MALWARE_HOST = "Traffic to a known malware host - {{destination.ip}}"
+SSH_KEYS = "SSH authorized keys changed - {{file.path}}"
+UNIT = "Systemd unit added or changed - {{file.path}}"
+CRON = "Cron job added or changed - {{file.path}}"
 
 P = "Dec 24 18:37:34 OpenWrt "
 RAW = [  # (raw line, expected titles)
@@ -106,6 +109,32 @@ NORMALIZED = [  # (label, event, expected titles)
 ]
 
 
+def fim(action, path):
+    return {"event": {"kind": "event", "category": ["file"], "action": action, "dataset": "wazuh.fim"},
+            "wazuh": {"integration": {"name": "wazuh-fim"}}, "file": {"path": path}}
+
+
+HOST = [  # (action, path, expected titles)
+    ("modified", "/home/user/.ssh/authorized_keys", [SSH_KEYS]),
+    ("created", "/root/.ssh/authorized_keys2", [SSH_KEYS]),
+    ("deleted", "/home/user/.ssh/authorized_keys", []),
+    ("modified", "/home/user/.ssh/config", []),
+    ("modified", "/home/user/.ssh/authorized_keys.bak", []),
+    ("created", "/etc/systemd/system/x.service", [UNIT]),
+    ("created", "/etc/systemd/system/multi-user.target.wants/x.service", [UNIT]),
+    ("modified", "/etc/systemd/system/x.service.d/override.conf", [UNIT]),
+    ("created", "/home/user/.config/systemd/user/x.timer", [UNIT]),
+    ("created", "/etc/systemd/system/.x.service.swp", []),
+    ("deleted", "/etc/systemd/system/x.service", []),
+    ("modified", "/etc/systemd/journald.conf", []),
+    ("created", "/etc/cron.d/x", [CRON]),
+    ("modified", "/etc/crontab", [CRON]),
+    ("modified", "/var/spool/cron/crontabs/user", [CRON]),
+    ("created", "/var/spool/cron/crontabs/tmp.Ab12Cd", []),
+    ("modified", "/etc/nginx/nginx.conf", []),
+]
+
+
 def integration_id(title, space):
     doc = lc.find("wazuh-threatintel-integrations", "document.metadata.title", title, space)
     if not doc:
@@ -144,7 +173,13 @@ def main(space):
                      {"space": space, "integration": network, "input": event}).get("message", {})
         report(label, titles(msg) if isinstance(msg, dict) else None, want, str(msg)[:400])
 
-    total = len(RAW) + len(NORMALIZED)
+    host = integration_id("netaudit-host", space)
+    for action, path, want in HOST:
+        msg = lc.api(f"{lc.CM}/logtest/detection", "POST",
+                     {"space": space, "integration": host, "input": fim(action, path)}).get("message", {})
+        report(f"{action} {path}", titles(msg) if isinstance(msg, dict) else None, want, str(msg)[:400])
+
+    total = len(RAW) + len(NORMALIZED) + len(HOST)
     print(f"{total - failed}/{total} cases passed in space {space}")
     return 1 if failed else 0
 

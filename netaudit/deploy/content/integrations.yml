@@ -19,3 +19,8 @@
     flow, HTTP and TLS records and the router's firewall log. Rules only.
   # Suricata events are in security, the firewall log (linux) in system-activity.
   detector_indices: [security, system-activity, network-activity]
+- title: netaudit-host
+  category: system-activity
+  description: >-
+    Host audit rules over file integrity events (wazuh-fim): SSH keys and
+    programs that start on their own. Rules only.

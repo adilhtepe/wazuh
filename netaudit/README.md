@@ -102,7 +102,11 @@ deploy/scripts/load-groups.sh status
 ```
 
 - `default` (bütün Linux ajanları): İndirilenler klasörleri ve SSH anahtarları anlık izlenir.
-- `linux-servers`: systemd, cron, sudo, SSH, nginx ve Docker ayarları ile `/usr/local/bin` anlık izlenir.
+- `linux-servers`: systemd, cron (kullanıcı crontab'ları dahil), sudo, SSH, nginx ve Docker ayarları ile
+  `/usr/local/bin` anlık izlenir.
+- Alarm kuralları `deploy/content/rules/netaudit-host.yml` dosyasındadır: `authorized_keys` değişikliği
+  yüksek, systemd birimi veya cron görevi eklenmesi ya da değişmesi orta seviyede alarm üretir.
+- Ayar değişince ajan yeniden taramaya başlar; anlık izleme tarama bitince (1-3 dakika) devreye girer.
 - Dosya içeriği gönderilmez; yalnızca yol, özet (hash), sahip ve izin bilgisi gider.
 - Router ve sensör ajanları bu projeye özeldir ve `agent.conf` okumaz.
 - Arayüzden yapılan düzenlemeler bir sonraki `apply` ile silinir; kalıcı değişikliği bu dosyalarda yapın.
