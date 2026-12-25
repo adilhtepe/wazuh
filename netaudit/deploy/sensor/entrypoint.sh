@@ -7,6 +7,9 @@ set -euo pipefail
 : "${MIRROR_REMOTE:?address of the router}"
 : "${HOME_NET:=[192.168.0.0/16,10.0.0.0/8,172.16.0.0/12]}"
 : "${EVE_MAX_MB:=512}"
+# Rule sources of suricata-update. Once one is enabled the default (et/open) is
+# no longer implied, so it is listed too.
+: "${RULE_SOURCES:=et/open stamus/lateral ptrules/open echap/stalkerware}"
 EVE=/var/log/suricata/eve.json
 
 log() { echo "sensor: $*"; }
@@ -41,6 +44,14 @@ update_rules() {
     timeout 300 suricata-update --suricata-conf "$CONF" --disable-conf /opt/netaudit/disable.conf \
         --no-test --no-reload >/dev/null
 }
+
+enable_sources() {
+    timeout 120 suricata-update update-sources >/dev/null 2>&1 || return 1
+    for source in $RULE_SOURCES; do
+        suricata-update enable-source "$source" >/dev/null 2>&1 || log "cannot enable rule source $source"
+    done
+}
+enable_sources || log "rule source index not reachable, keeping the enabled sources"
 
 # Rules: refreshed at every start and then daily. Without network access the
 # sensor runs with the rules the volume already has.
