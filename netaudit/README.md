@@ -88,6 +88,25 @@ tür OpenAI-compatible, adres `http://q4asm:8189/v1`, model `qwen4-35b-a3b`, ana
 - q4asm `-L` ile çalışıyorsa soruları ve Wazuh'tan gelen verileri diske yazar.
 - `q4asm/bridge.py` değişince: `docker restart netaudit-q4asm`. Konteyner 1001 kullanıcısıyla çalışır.
 
+## Merkezi ajan ayarı
+
+Ajan gruplarının ortak ayarları `deploy/content/groups/<grup>/agent.conf` dosyalarındadır.
+Manager değişikliği birkaç dakika içinde ajanlara dağıtır; `agent.conf`, ajanın kendi
+`ossec.conf` dosyasından önceliklidir.
+
+```bash
+deploy/scripts/load-groups.sh check                     # doğrula, hiçbir şeyi değiştirme
+deploy/scripts/load-groups.sh apply                     # doğrula ve etkinleştir
+deploy/scripts/load-groups.sh assign 003 linux-servers  # ajanı gruba ekle
+deploy/scripts/load-groups.sh status
+```
+
+- `default` (bütün Linux ajanları): İndirilenler klasörleri ve SSH anahtarları anlık izlenir.
+- `linux-servers`: systemd, cron, sudo, SSH, nginx ve Docker ayarları ile `/usr/local/bin` anlık izlenir.
+- Dosya içeriği gönderilmez; yalnızca yol, özet (hash), sahip ve izin bilgisi gider.
+- Router ve sensör ajanları bu projeye özeldir ve `agent.conf` okumaz.
+- Arayüzden yapılan düzenlemeler bir sonraki `apply` ile silinir; kalıcı değişikliği bu dosyalarda yapın.
+
 ## Dünya haritası
 
 `deploy/scripts/load-dashboard.py` Wazuh arayüzüne "Ağ dünya haritası" panosunu yükler
