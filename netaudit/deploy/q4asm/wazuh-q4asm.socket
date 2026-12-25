@@ -1,0 +1,14 @@
+# Unix socket in front of the q4asm server, which listens on 127.0.0.1 only. The bridge
+# container (docker-compose.netaudit.yml) mounts its directory, so no network port is opened.
+# Install: copy both units to ~/.config/systemd/user/, then
+#   systemctl --user daemon-reload && systemctl --user enable --now wazuh-q4asm.socket
+[Unit]
+Description=Unix socket to q4asm for the Wazuh AI assistant
+
+[Socket]
+ListenStream=%h/.local/share/wazuh-q4asm/q4asm.sock
+SocketMode=0600
+DirectoryMode=0700
+
+[Install]
+WantedBy=sockets.target

@@ -69,6 +69,25 @@ docker compose -p netaudit -f docker-compose.yml -f ../../docker-compose.netaudi
   CTI güncellemesi göstergeyi geri getirebilir.
 - Sensörde kapatılan Suricata kuralları: `deploy/sensor/disable.conf`.
 
+## Yapay zekâ asistanı (q4asm)
+
+Arayüzdeki AI Assistant, aynı makinede çalışan q4asm modelini (127.0.0.1:8189) kullanabilir.
+`netaudit-q4asm` konteyneri modele bir unix soketi üzerinden ulaşır ve dışarıya port açmaz.
+
+```bash
+cp deploy/q4asm/wazuh-q4asm.* ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now wazuh-q4asm.socket
+```
+
+Sonra compose'u yeniden çalıştırın ve AI Assistant > Settings > Add provider bölümüne girin:
+tür OpenAI-compatible, adres `http://q4asm:8189/v1`, model `qwen4-35b-a3b`, anahtar boş.
+
+- Wazuh her soruya binlerce token'lık araç tanımı ekler; işlemcide ilk yanıt dakikalar sürer,
+  aynı konudaki sonraki sorular önbellekten yararlanır (`q4asm/bridge.py` bunu sağlar).
+  Eklentinin 30 saniyelik sınırı bu yüzden compose dosyasında 15 dakikaya çıkarılmıştır.
+- q4asm `-L` ile çalışıyorsa soruları ve Wazuh'tan gelen verileri diske yazar.
+- `q4asm/bridge.py` değişince: `docker restart netaudit-q4asm`. Konteyner 1001 kullanıcısıyla çalışır.
+
 ## Dünya haritası
 
 `deploy/scripts/load-dashboard.py` Wazuh arayüzüne "Ağ dünya haritası" panosunu yükler

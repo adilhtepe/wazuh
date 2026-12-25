@@ -13,9 +13,31 @@ services:
   #     --key-file secrets/dashboard-tls/dashboard-key.pem <host>.<tailnet>.ts.net
   # and restart the dashboard. These mounts replace the self-signed pair.
   wazuh.dashboard:
+    environment:
+      # The AI assistant gives up when a model sends nothing for 30 s; q4asm runs on the
+      # CPU and needs minutes for the first question (19,000 tokens or more of tool definitions).
+      - WZ_AI_PROVIDER_FIRST_BYTE_TIMEOUT_MS=900000
+      - WZ_AI_PROVIDER_IDLE_TIMEOUT_MS=900000
     volumes:
       - ../../secrets/dashboard-tls/dashboard.pem:/usr/share/wazuh-dashboard/config/certs/dashboard.pem:ro
       - ../../secrets/dashboard-tls/dashboard-key.pem:/usr/share/wazuh-dashboard/config/certs/dashboard-key.pem:ro
+
+  # Bridge to the q4asm model server on this host for the dashboard's AI assistant
+  # (provider base URL http://q4asm:8189/v1). It reaches q4asm through a unix socket
+  # (q4asm/wazuh-q4asm.socket) and publishes no port.
+  q4asm:
+    image: python:3.12-slim
+    container_name: netaudit-q4asm
+    restart: always
+    user: "1001:1001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    entrypoint: [python3, -u, /bridge.py]
+    volumes:
+      - ../../q4asm/bridge.py:/bridge.py:ro
+      - ${HOME}/.local/share/wazuh-q4asm:/run/q4asm:ro
 
   # Network sensor. Runs in the host network namespace because it terminates
   # the GRE mirror the router sends to this host.

@@ -1,0 +1,7 @@
+[Unit]
+Description=Forward the Wazuh AI assistant to q4asm (127.0.0.1:8189)
+Requires=wazuh-q4asm.socket
+After=wazuh-q4asm.socket
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:8189
