@@ -12,7 +12,8 @@ pass="$deploy/secrets/authd.pass"
 ssh "$host" 'apk add kmod-gre >/dev/null 2>&1 || true; lsmod | grep -q "^ip_gre " || modprobe ip_gre'
 
 # Dropbear has no sftp server: stream a tarball instead of scp.
-tar -C "$here/files" -cf - . | ssh "$host" 'tar -C / -xf -'
+# root owns the files on the router, whoever runs this script
+tar -C "$here/files" --owner=0 --group=0 --mode=go-w -cf - . | ssh "$host" 'tar -C / -xf -'
 ssh "$host" 'cat > /usr/bin/wazuh-netaudit-agent.new && chmod 755 /usr/bin/wazuh-netaudit-agent.new && mv /usr/bin/wazuh-netaudit-agent.new /usr/bin/wazuh-netaudit-agent' < "$agent"
 ssh "$host" 'cat > /etc/wazuh-netaudit/root-ca.pem' < "$ca"
 ssh "$host" '. /etc/openwrt_release; sed -i "s/@OS_VERSION@/$DISTRIB_RELEASE/" /etc/wazuh-netaudit/agent.json; chmod 700 /etc/wazuh-netaudit'
