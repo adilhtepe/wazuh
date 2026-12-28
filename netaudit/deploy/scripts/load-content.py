@@ -5,6 +5,7 @@
   load-content.py promote draft  promote draft -> test
   load-content.py promote test   promote test -> custom (the engine starts using it)
   load-content.py detectors      create or update the threat detectors of the custom rules
+  load-content.py filters        create or update the engine filters of the standard space (live at once)
 
 Standard integrations get their detector from the Content Manager. A custom
 integration gets none: until a detector runs its rules, they pass logtest but
@@ -162,11 +163,25 @@ def detectors():
         print(f"detector {title}: {'updated' if title in existing else 'created'} with {len(ids)} rule(s)")
 
 
+def load_filters():
+    """Filters are not promoted: the events they drop pass through the standard space."""
+    api("/wazuh-threatintel-*/_refresh", "POST")
+    for path in sorted((CONTENT / "filters").glob("*.yml")):
+        res = yaml.safe_load(path.read_text())
+        name = res["name"]
+        doc = find("wazuh-threatintel-filters", "document.name", name, "standard")
+        target, method = (f"/{doc['id']}", "PUT") if doc else ("", "POST")
+        ident = ok(api(f"{CM}/filters{target}", method, {"space": "standard", "resource": res}), name)
+        print(f"filter {name}: {'updated' if doc else 'created'} ({ident})")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["draft"]:
         load_draft()
     elif sys.argv[1:] == ["detectors"]:
         detectors()
+    elif sys.argv[1:] == ["filters"]:
+        load_filters()
     elif len(sys.argv) == 3 and sys.argv[1] == "promote" and sys.argv[2] in ("draft", "test"):
         promote(sys.argv[2])
     else:

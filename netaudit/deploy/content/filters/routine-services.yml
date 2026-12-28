@@ -1,0 +1,17 @@
+# Engine filters of the standard space. An event that a post-filter rejects is
+# neither indexed nor seen by any rule. An event is kept when at least one
+# post-filter accepts it, so put every exclusion of this kind in this one check.
+name: filter/netaudit-routine-services/0
+type: post-filter
+enabled: true
+metadata:
+  title: Routine service starts and stops
+  author: Adil Hüsrev Tepe
+  description: >-
+    Drops the successful start and stop of rsyslog-flush, a timer that runs
+    every two minutes on the server. A failed run is kept, and the host's
+    journal still has every run.
+check: >-
+  NOT ($service.name == 'rsyslog-flush' AND
+  ($event.action == 'service-started' OR $event.action == 'service-stopped') AND
+  $event.outcome == 'success')

@@ -17,10 +17,16 @@ rules:
     level: low
     logsource: {product: netaudit-network, service: firewall}
     detection:
-      condition: selection
+      condition: selection and not filter_dot_fallback
       selection:
         event.action: connection-denied
         observer.egress.interface.name: wan
+      # This site's server retries Cloudflare's DNS over TLS all day (the
+      # fallback of Home Assistant OS) and the router blocks it on purpose.
+      filter_dot_fallback:
+        source.ip: 192.168.2.100
+        destination.ip: [1.1.1.1, 1.0.0.1]
+        destination.port: 853
     falsepositives:
       - Devices that probe a blocked service and fall back to an allowed one
     tags: [attack.command-and-control, attack.t1571]
@@ -161,7 +167,7 @@ rules:
     level: low
     logsource: {product: netaudit-network, service: suricata}
     detection:
-      condition: selection and not filter_private
+      condition: selection and not filter_private and not filter_connectivity_check
       selection:
         wazuh.integration.name: suricata
         event.code: http
@@ -175,6 +181,14 @@ rules:
           - 192.168.0.0/16
           - 100.64.0.0/10
           - 169.254.0.0/16
+      # Tailscale asks its relays for this page to detect a captive portal. The
+      # answer has no body, so nothing can be downloaded this way.
+      filter_connectivity_check:
+        http.request.method: GET
+        url.path: /generate_204
+        http.response.status_code: 204
+        http.response.body.bytes: 0
+        user_agent.original: Go-http-client/1.1
     falsepositives:
       - Devices that reach a cloud service or a connectivity check by address
     tags: [attack.command-and-control, attack.t1071.001]

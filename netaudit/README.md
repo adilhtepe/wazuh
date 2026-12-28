@@ -68,6 +68,10 @@ docker compose -p netaudit -f docker-compose.yml -f ../../docker-compose.netaudi
   bunun desteklenen bir yolu yok; betik içerik indeksini doğrudan düzenler ve bir
   CTI güncellemesi göstergeyi geri getirebilir.
 - Sensörde kapatılan Suricata kuralları: `deploy/sensor/disable.conf`.
+- Zararsız tekrar eden uyarılar: kendi kurallarımızın istisnaları kuralın içinde
+  (`filter_...`), standart kurallarınki `deploy/content/filters/` altındadır ve
+  `deploy/scripts/load-content.py filters` ile yüklenir. Filtrenin elediği olay
+  Wazuh'a hiç yazılmaz.
 
 ## Yapay zekâ asistanı (q4asm)
 

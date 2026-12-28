@@ -80,8 +80,19 @@ def http(dst, domain, path):
     return suri("http", "192.168.2.100", dst, 80, url={"domain": domain, "path": path, "original": path})
 
 
+def check204(status=204, size=0, agent="Go-http-client/1.1"):
+    event = http("203.0.113.7", "203.0.113.7", "/generate_204")
+    event["http"] = {"request": {"method": "GET"}, "response": {"status_code": status, "body": {"bytes": size}}}
+    event["user_agent"] = {"original": agent}
+    return event
+
+
 NORMALIZED = [  # (label, event, expected titles)
-    ("fw LAN->WAN reject", fw("br-lan", "wan", "192.168.2.100", "1.0.0.1", 853), [FW_OUT]),
+    ("fw LAN->WAN reject", fw("br-lan", "wan", "192.168.2.100", "203.0.113.7", 25), [FW_OUT]),
+    ("fw server DNS over TLS fallback", fw("br-lan", "wan", "192.168.2.100", "1.0.0.1", 853), []),
+    ("fw server DNS over TLS elsewhere", fw("br-lan", "wan", "192.168.2.100", "203.0.113.7", 853), [FW_OUT]),
+    ("fw server other port of the resolver", fw("br-lan", "wan", "192.168.2.100", "1.1.1.1", 443), [FW_OUT]),
+    ("fw other device DNS over TLS", fw("br-lan", "wan", "192.168.2.219", "1.1.1.1", 853), [FW_OUT]),
     ("fw WAN in to ssh", fw("wan", None, "198.51.100.9", "192.168.1.2", 22), [FW_IN]),
     ("fw WAN in to 8080", fw("wan", None, "198.51.100.9", "192.168.1.2", 8080), []),
     ("fw IoT->LAN reject", fw("br-iot", "br-lan", "192.168.3.20", "192.168.2.100", 445), []),
@@ -98,6 +109,10 @@ NORMALIZED = [  # (label, event, expected titles)
     ("http .exe", http("104.26.5.238", "dl.example.org", "/tools/setup.exe"), [HTTP_EXE]),
     ("http .sh to raw public IP", http("203.0.113.7", "203.0.113.7", "/x/i.sh"), [HTTP_EXE, HTTP_IP]),
     ("http raw public IP:port", http("203.0.113.7", "203.0.113.7:8080", "/"), [HTTP_IP]),
+    ("http connectivity check", check204(), []),
+    ("http connectivity check with a body", check204(size=512), [HTTP_IP]),
+    ("http connectivity check, status 200", check204(status=200), [HTTP_IP]),
+    ("http connectivity check, other client", check204(agent="curl/8.0"), [HTTP_IP]),
     ("http raw private IP", http("192.168.2.1", "192.168.2.1", "/cgi-bin/luci"), []),
     ("http host starting with digits", http("203.0.113.7", "1.2.3.4.example.org", "/"), []),
     ("tls 1.3", suri("tls", "192.168.2.100", "160.79.104.10", 443, tls={"version": "1.3", "version_protocol": "tls"}), []),
